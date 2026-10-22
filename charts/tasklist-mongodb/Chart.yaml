@@ -1,0 +1,6 @@
+apiVersion: v2
+name: tasklist-mongodb
+description: MongoDB 7 (official image) for TaskList. Single instance with ephemeral emptyDir storage.
+type: application
+version: 0.2.0
+appVersion: "7"

@@ -1,0 +1,10 @@
+MongoDB {{ .Values.image.tag }} nasadena ako "{{ .Release.Name }}" v namespace "{{ .Release.Namespace }}".
+
+Adresa v klastri (ClusterIP, zvonku nedostupna):
+  {{ .Chart.Name }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+
+Connection string pre backend (MONGO_URL):
+  mongodb://{{ .Values.auth.rootUsername }}:<heslo>@{{ .Chart.Name }}:{{ .Values.service.port }}/?authSource=admin
+
+UPOZORNENIE: ulozisko je emptyDir, pri restarte pod-u sa vsetky data stratia (zamerne zjednodusenie).
+Heslo si databaza nastavi iba pri prvom starte; pri zmene auth.rootPassword treba pod s novou databazou vytvorit znova.

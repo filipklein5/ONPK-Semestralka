@@ -1,0 +1,19 @@
+TaskList frontend {{ .Values.image.tag }} nasadeny ako "{{ .Release.Name }}" v namespace "{{ .Release.Namespace }}".
+
+  BACKEND_URL:  {{ .Values.config.backendUrl }}
+  Service typ:  {{ .Values.service.type }}
+
+Ako sa dostat na aplikaciu:
+{{- if eq .Values.service.type "NodePort" }}
+  minikube:  minikube service {{ .Chart.Name }} --namespace {{ .Release.Namespace }}
+  inak:      http://<ip-nodu>:$(kubectl get svc {{ .Chart.Name }} --namespace {{ .Release.Namespace }} -o jsonpath='{.spec.ports[0].nodePort}')
+{{- else if eq .Values.service.type "LoadBalancer" }}
+  kubectl get svc {{ .Chart.Name }} --namespace {{ .Release.Namespace }} --watch
+  (adresa sa objavi v stlpci EXTERNAL-IP; v minikube treba "minikube tunnel")
+{{- else }}
+  kubectl port-forward --namespace {{ .Release.Namespace }} svc/{{ .Chart.Name }} 8080:{{ .Values.service.port }}
+  a otvorte http://localhost:8080
+{{- end }}
+
+Overenie: v paticke stranky musi byt verzia frontendu {{ .Values.image.tag }}; stavovy riadok hlasi
+pripojenie, len ak je nasadeny backend.
