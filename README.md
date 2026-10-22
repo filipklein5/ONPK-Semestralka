@@ -43,6 +43,23 @@ docker push --all-tags ${DH_USER}/tasklist-frontend
 
 Tagy sú semver (`1.0.0` a `1.0`), `latest` nepoužívam.
 
+### Multi-arch images
+
+Images som bildoval na Macu (arm64), ale cloud (EC2 s minikube) je zvyčajne amd64, kde by arm64 image skončil s `exec format error`. Preto sú obe images na Docker Hube zbuildované pre `linux/amd64` aj `linux/arm64` pod rovnakými tagmi. Predvolený docker driver multi-arch nepodporuje, treba builder s driverom `docker-container`:
+
+```bash
+docker buildx create --name multiarch --driver docker-container
+
+for c in backend frontend; do
+  docker buildx build --builder multiarch --platform linux/amd64,linux/arm64 \
+    -t ${DH_USER}/tasklist-$c:1.0.0 -t ${DH_USER}/tasklist-$c:1.0 --push $c
+done
+
+docker buildx rm multiarch
+```
+
+`--push` je nutný, lebo multi-arch image sa nedá uložiť do lokálneho Dockera, ide rovno do registry. Platformy v registry vidno cez `docker buildx imagetools inspect ${DH_USER}/tasklist-backend:1.0.0`. Jednoduchý `docker build` z predošlého kroku stačí na lokálne overenie.
+
 ### Overenie image
 
 Backend: `docker run --rm -d --name be -p 8080:8080 -e APP_VERSION=1.0.0 filipklein5/tasklist-backend:1.0.0` a potom `curl localhost:8080/api/info`. Vráti verziu a `databaseConnected: false`, čo je správne, databáza vtedy ešte neexistuje.
