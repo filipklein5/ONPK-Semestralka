@@ -17,4 +17,4 @@ spec:
         name: tasklist-git
   values:
     image:
-      tag: "1.2.0"
+      tag: "1.2.1"
