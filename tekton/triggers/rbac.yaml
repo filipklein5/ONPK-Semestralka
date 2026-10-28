@@ -1,0 +1,57 @@
+# ServiceAccount EventListenera: cita Triggers objekty a smie vytvarat PipelineRuns v namespace tasklist.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tasklist-triggers
+  namespace: tasklist
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tasklist-triggers-eventlistener
+  namespace: tasklist
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tekton-triggers-eventlistener-roles
+subjects:
+  - kind: ServiceAccount
+    name: tasklist-triggers
+    namespace: tasklist
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tasklist-triggers-eventlistener-clusterroles
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tekton-triggers-eventlistener-clusterroles
+subjects:
+  - kind: ServiceAccount
+    name: tasklist-triggers
+    namespace: tasklist
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tasklist-triggers-create-runs
+  namespace: tasklist
+rules:
+  - apiGroups: ["tekton.dev"]
+    resources: ["pipelineruns", "taskruns"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tasklist-triggers-create-runs
+  namespace: tasklist
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tasklist-triggers-create-runs
+subjects:
+  - kind: ServiceAccount
+    name: tasklist-triggers
+    namespace: tasklist

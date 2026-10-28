@@ -1,0 +1,84 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: EventListener
+metadata:
+  name: tasklist-listener
+  namespace: tasklist
+spec:
+  serviceAccountName: tasklist-triggers
+  triggers:
+    - name: github-tag-push
+      interceptors:
+        # overi HMAC podpis (secret github-webhook-secret) a typ udalosti
+        - ref:
+            name: github
+          params:
+            - name: secretRef
+              value:
+                secretName: github-webhook-secret
+                secretKey: secretToken
+            - name: eventTypes
+              value: ["push"]
+        # prepusti iba push release tagu v*
+        - ref:
+            name: cel
+          params:
+            - name: filter
+              value: "body.ref.startsWith('refs/tags/v')"
+      bindings:
+        - ref: tasklist-push-binding
+      template:
+        ref: tasklist-push-template
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerBinding
+metadata:
+  name: tasklist-push-binding
+  namespace: tasklist
+spec:
+  params:
+    - name: revision
+      value: $(body.ref)
+    - name: repo-url
+      value: $(body.repository.ssh_url)
+---
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata:
+  name: tasklist-push-template
+  namespace: tasklist
+spec:
+  params:
+    - name: revision
+    - name: repo-url
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1beta1
+      kind: PipelineRun
+      metadata:
+        generateName: tasklist-gitops-trigger-
+        namespace: tasklist
+      spec:
+        serviceAccountName: tasklist-pipeline
+        pipelineRef:
+          name: tasklist-gitops
+        podTemplate:
+          securityContext:
+            fsGroup: 65532
+        params:
+          - name: repo-url
+            value: $(tt.params.repo-url)
+          - name: revision
+            value: $(tt.params.revision)
+        workspaces:
+          - name: shared-data
+            volumeClaimTemplate:
+              spec:
+                accessModes: [ReadWriteOnce]
+                resources:
+                  requests:
+                    storage: 1Gi
+          - name: git-credentials
+            secret:
+              secretName: git-credentials
+          - name: dockerconfig
+            secret:
+              secretName: dockerhub-credentials
