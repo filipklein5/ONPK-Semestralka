@@ -1,6 +1,6 @@
 # ONPK semestrálka – TaskList
 
-Zadanie: aplikáciu TaskList (frontend, backend, MongoDB) zabaliť do kontajnerov, nasadiť cez Helm do Kubernetes a overiť, že všetko funguje. V tomto repozitári je hotová časť 1 (kontajnerizácia) a časť 2 (Helm).
+Zadanie: aplikáciu TaskList (frontend, backend, MongoDB) zabaliť do kontajnerov, nasadiť cez Helm do Kubernetes a overiť, že všetko funguje. V tomto repozitári je hotová časť 1 (kontajnerizácia), časť 2 (Helm) a časť 3 (CI/CD).
 
 Docker Hub:
 - https://hub.docker.com/r/filipklein5/tasklist-backend
@@ -15,6 +15,8 @@ charts/
   tasklist-frontend/   Helm chart frontendu
   tasklist-backend/    Helm chart backendu
   tasklist-mongodb/    Helm chart databázy
+tekton/         Tekton pipelines, RBAC a Triggers (CI/CD)
+flux/           Flux GitRepository a HelmReleases (GitOps)
 ```
 
 Každý chart má vlastné README s popisom parametrov. Zdrojové kódy aplikácie som nemenil, len som ich skopíroval zo zadania.
@@ -156,3 +158,88 @@ minikube service tasklist-frontend -n tasklist --url
 - **Chyba certifikátov (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`).** `npm install` v `docker build` a neskôr aj štart minikube padali, lebo sieť, na ktorej som bol, podvrhovala certifikáty a kontajnery sa nevedeli pripojiť k registrom. Vyriešilo sa to zmenou siete.
 - **Pamäť pre minikube.** Docker Desktop mal len 3916 MB, takže `--memory=4096` neprešlo. Použil som `--memory=3500`. Minikube zároveň nedovolí zmeniť pamäť existujúceho klastra, takže bolo treba `minikube delete` a nový štart.
 - **Frontend pody sa reštartovali (0/1 Running).** V `values.yaml` frontendu som mal v sondách preklep `/healtz` namiesto `/healthz`. Sonda dostávala 404, pod nikdy nebol Ready a kubelet ho zabíjal. Zistil som to z `kubectl describe pod`, kde bola vidieť cesta sondy.
+
+## 3. CI/CD
+
+Použil som Tekton. Beží priamo v minikube, takže pipeline nasadzuje do klastra, v ktorom sama beží, a nič z klastra nemusí byť dostupné z internetu. Definície sú v `tekton/`, GitOps časť v `flux/`.
+
+```
+tekton/
+  00-rbac.yaml                ServiceAccount tasklist-pipeline + Role (len namespace tasklist)
+  10-pipeline-cicd.yaml       CI + CD: build, push, helm upgrade --install, overenie verzie
+  11-pipelinerun-cicd.yaml    spustenie (kubectl create)
+  20-pipeline-gitops.yaml     CI + zapis tagu do gitu, nasadenie robi Flux
+  21-pipelinerun-gitops.yaml
+  triggers/                   EventListener, TriggerBinding, TriggerTemplate, skript na test
+flux/
+  00-source.yaml              GitRepository + Kustomization (bootstrap, aplikuje sa rucne)
+  apps/                       HelmRelease pre mongodb, backend, frontend
+```
+
+### Príprava (jednorazovo)
+
+- Minikube bežal s 3,9 GB pamäte, na Tekton + Flux + dva buildy naraz to nestačilo, preto `minikube start --cpus=4 --memory=6g`.
+- Tekton Pipelines v1.17.1, Dashboard v0.73.0, catalog tasky `git-clone` a `buildah` 0.9 do namespace `tasklist`.
+- Prístupy sú v Kubernetes Secretoch v namespace `tasklist`, nikde v gite ani v definícii pipeline:
+
+```bash
+# Docker Hub: access token (nie heslo), v config.json
+kubectl create secret generic dockerhub-credentials -n tasklist --from-file=config.json=<cesta>/config.json
+# SSH deploy key s právom zápisu (clone aj push), pridaný cez: gh repo deploy-key add ... --allow-write
+kubectl create secret generic git-credentials -n tasklist \
+  --from-file=id_ed25519=<kluc> --from-file=identity=<kluc> --from-file=known_hosts=<known_hosts>
+# heslo do MongoDB pre helm a Flux
+kubectl create secret generic tasklist-mongo -n tasklist \
+  --from-literal=rootPassword="$MONGO_PASSWORD" \
+  --from-literal=mongoUrl="mongodb://root:${MONGO_PASSWORD}@tasklist-mongodb:27017/?authSource=admin"
+```
+
+- `dockerhub-credentials` je pripojený k ServiceAccountu `tasklist-pipeline` a zároveň sa mountuje ako workspace pre buildah.
+- RBAC je `Role` iba v namespace `tasklist` (services, secrets, configmaps, deployments, čítanie podov a eventov), nie ClusterRole. Overenie: `kubectl auth can-i get secrets -n default --as system:serviceaccount:tasklist:tasklist-pipeline` vráti `no`.
+
+### Pipeline `tasklist-ci-cd`
+
+1. `fetch-source`: `git-clone` cez SSH deploy key (repo je zatiaľ privátne).
+2. `resolve-version`: určí semver verziu. Z git tagu (`v1.1.1` → `1.1.1`), inak z parametra `version`, inak `0.0.0-<sha>`. Hodnota musí vyhovieť semver regexu, `latest` sa nikdy nepoužije. Výsledok ide ďalej ako Tekton result.
+3. `build-backend` a `build-frontend` paralelne: `buildah` zbuilduje a pushne `docker.io/filipklein5/tasklist-{backend,frontend}:<verzia>`.
+4. `deploy`: `helm lint` a `helm upgrade --install` všetkých troch chartov s `--set image.tag=<verzia>`. `APP_VERSION` sa v chartoch odvodzuje z `image.tag`, takže stačí jeden tag. Heslo a `mongo.url` idú zo Secretu `tasklist-mongo` cez `secretKeyRef`.
+5. `verify`: volá `/version` frontendu a `/api/info` backendu a porovná verziu s tou, ktorú pipeline nasadzovala. Ak nesedí, task zlyhá, takže zelená pipeline s bežiacou starou verziou sa nestane.
+
+```bash
+kubectl apply -f tekton/10-pipeline-cicd.yaml
+kubectl create -f tekton/11-pipelinerun-cicd.yaml       # create, nie apply (generateName)
+tkn pipelinerun logs -f --last -n tasklist
+```
+
+### Overenie, že pipeline naozaj nasadila novú verziu
+
+Pred nasadením bola v pätičke `web 1.0.0 · api 1.0.0`. Po behu s tagom `1.1.0` (a v ňom nový tmavý vzhľad) `web 1.1.0 · api 1.1.0` a task `verify` potvrdil rovnakú verziu priamo z klastra. Potom som otestoval verziu z git tagu: `git tag v1.1.1 && git push origin v1.1.1`, parameter `revision: v1.1.1` a prázdny `version`, výsledok `1.1.1`. Počas rolloutu bolo vidno, ako sa v pätičke striedajú názvy starých a nových podov.
+
+### Bonus: GitOps cez Flux
+
+Pipeline `tasklist-gitops` robí rovnaké kroky 1 až 3, ale nenasadzuje. Zapíše nový `image.tag` do `flux/apps/tasklist-{backend,frontend}.yaml` (`yq`), commitne ako `chore: release <verzia>` a pushne do `main`. Flux (`GitRepository` raz za minútu + `HelmRelease` s `reconcileStrategy: Revision` a `dependsOn` mongodb → backend → frontend) nasadí zmenu sám. Posledný task `verify` počká až 5 minút, kým sa nová verzia objaví v klastri. Heslo do databázy berie Flux cez `valuesFrom` zo Secretu `tasklist-mongo`, v gite nie je.
+
+Prechod z priameho helm nasadenia na Flux: `helm uninstall` troch releasov (Flux cudzie releasy neprevezme) a `kubectl apply -f flux/00-source.yaml`. Po prechode sa pipeline `tasklist-ci-cd` nesmie spúšťať, bila by sa s Fluxom.
+
+Rollback GitOps spôsobom: `git revert` bot commitu a push, Flux vráti predošlú verziu. Image novej verzie ostane v registry, ale nič naň neodkazuje.
+
+### Bonus: automatické spustenie push eventom (Tekton Triggers)
+
+`EventListener tasklist-listener` prijíma GitHub `push` eventy, `github` interceptor overí HMAC podpis (token v Secrete `github-webhook-secret`) a `cel` interceptor pustí cez iba tagy `refs/tags/v*`. Spustí sa `tasklist-gitops` s revíziou z eventu. Bot commit do `main` je push do vetvy, takže nič nezacyklí. Skutočný GitHub webhook sa nedostane do lokálneho minikube bez tunela, preto event simulujem podpísaným požiadavkom:
+
+```bash
+kubectl port-forward -n tasklist svc/el-tasklist-listener 8090:8080
+./tekton/triggers/send-push-event.sh v1.2.1
+```
+
+Negatívne testy: event so zlým podpisom (`X-Hub-Signature-256: sha256=0000`) aj platne podpísaný event s tagom `latest` (nezačína na `v`) skončili s `202 Accepted`, ale žiadny nový PipelineRun nevznikol. EventListener vracia 202 aj vtedy, keď interceptor event zahodí, takže rozhoduje zoznam z `tkn pipelinerun list`, nie HTTP kód.
+
+### Na čo som narazil
+
+- **Pamäť minikube.** Pre Tekton, Flux a dva buildy naraz nestačilo 3,9 GB.
+- **`localhost` a port-forward.** Na macOS sa `localhost` rozloží aj na IPv6 (`[::1]`) a spojenie sa zahodilo (`connection reset by peer`). S `127.0.0.1` všetko ide.
+- **`minikube service --url`.** Tunel musí ostať bežať a po rolloute sa môže pokaziť (spojenie prijme, ale neodpovie). Spoľahlivejší je `kubectl port-forward svc/tasklist-frontend 3000:3000`.
+- **Komentáre v zsh.** V interaktívnom zsh `# yes` na konci príkazu nie je komentár, `kubectl auth can-i` ho dostal ako argument a zlyhal.
+- **`package-lock.json`.** Lokálny `npm install` ho vytvoril. Do gitu som ho nedal, repo ho zámerne nemá (`npm install`, nie `npm ci`).
+- **Helm 4 lokálne, Helm 3 v pipeline.** Lokálne mám Helm 4, pipeline používa `alpine/helm:3.16`. Upgrade releasov nasadených lokálne prešiel bez problémov.
+- **Architektúra images.** Buildah v pipeline buduje architektúru uzla (arm64 v minikube na Macu). Na EC2 (amd64) v časti 4 to pipeline zbuilduje pre amd64.
