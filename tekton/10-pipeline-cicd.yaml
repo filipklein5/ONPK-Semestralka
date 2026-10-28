@@ -1,0 +1,188 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  name: tasklist-ci-cd
+  namespace: tasklist
+spec:
+  description: |
+    Clone repa, urcenie semver verzie (git tag alebo param), build + push frontend a backend
+    na Docker Hub (buildah), helm upgrade --install troch chartov, overenie verzie v klastri.
+  params:
+    - name: repo-url
+      type: string
+      description: "SSH url repa, napr. git@github.com:filipklein5/ONPK-Semestralka.git"
+    - name: revision
+      type: string
+      default: "main"
+      description: "Vetva alebo tag (napr. main, v1.1.0, refs/tags/v1.1.0)"
+    - name: version
+      type: string
+      default: ""
+      description: "Explicitna semver verzia (X.Y.Z). Ak je prazdna, vezme sa z git tagu."
+    - name: dockerhub-user
+      type: string
+      default: "filipklein5"
+  workspaces:
+    - name: shared-data
+    - name: git-credentials
+    - name: dockerconfig
+  tasks:
+    - name: fetch-source
+      taskRef:
+        name: git-clone
+      params:
+        - name: url
+          value: $(params.repo-url)
+        - name: revision
+          value: $(params.revision)
+      workspaces:
+        - name: output
+          workspace: shared-data
+        - name: ssh-directory
+          workspace: git-credentials
+
+    - name: resolve-version
+      params:
+        - name: revision
+          value: $(params.revision)
+        - name: version
+          value: $(params.version)
+        - name: commit
+          value: $(tasks.fetch-source.results.commit)
+      taskSpec:
+        params:
+          - name: revision
+          - name: version
+          - name: commit
+        results:
+          - name: version
+            description: "semver bez prefixu v, pouzity ako image tag aj APP_VERSION"
+        steps:
+          - name: resolve
+            image: alpine:3.18
+            script: |
+              #!/bin/sh
+              set -eu
+              REV="$(params.revision)"
+              VER="$(params.version)"
+              SHA="$(params.commit)"
+              if [ -n "$VER" ]; then
+                V="$VER"
+              else
+                case "$REV" in
+                  refs/tags/v[0-9]*) V="${REV#refs/tags/v}" ;;
+                  v[0-9]*)           V="${REV#v}" ;;
+                  *)                 V="0.0.0-$(printf '%s' "$SHA" | cut -c1-7)" ;;
+                esac
+              fi
+              echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
+                || { echo "Neplatna semver verzia: $V"; exit 1; }
+              echo "Verzia: $V"
+              printf '%s' "$V" > $(results.version.path)
+
+    - name: build-backend
+      taskRef:
+        name: buildah
+      params:
+        - name: IMAGE
+          value: "docker.io/$(params.dockerhub-user)/tasklist-backend:$(tasks.resolve-version.results.version)"
+        - name: CONTEXT
+          value: "./backend"
+        - name: DOCKERFILE
+          value: "./backend/Dockerfile"
+      workspaces:
+        - name: source
+          workspace: shared-data
+        - name: dockerconfig
+          workspace: dockerconfig
+
+    - name: build-frontend
+      taskRef:
+        name: buildah
+      params:
+        - name: IMAGE
+          value: "docker.io/$(params.dockerhub-user)/tasklist-frontend:$(tasks.resolve-version.results.version)"
+        - name: CONTEXT
+          value: "./frontend"
+        - name: DOCKERFILE
+          value: "./frontend/Dockerfile"
+      workspaces:
+        - name: source
+          workspace: shared-data
+        - name: dockerconfig
+          workspace: dockerconfig
+
+    - name: deploy
+      runAfter: [ "build-backend", "build-frontend" ]
+      params:
+        - name: version
+          value: $(tasks.resolve-version.results.version)
+        - name: dockerhub-user
+          value: $(params.dockerhub-user)
+      taskSpec:
+        params:
+          - name: version
+          - name: dockerhub-user
+        workspaces:
+          - name: source
+        steps:
+          - name: helm-deploy
+            image: alpine/helm:3.16
+            env:
+              - name: MONGO_PASSWORD
+                valueFrom:
+                  secretKeyRef: { name: tasklist-mongo, key: rootPassword }
+              - name: MONGO_URL
+                valueFrom:
+                  secretKeyRef: { name: tasklist-mongo, key: mongoUrl }
+            script: |
+              #!/bin/sh
+              set -eu
+              cd $(workspaces.source.path)
+              V="$(params.version)"
+              U="$(params.dockerhub-user)"
+
+              helm lint charts/tasklist-mongodb --set-string auth.rootPassword="$MONGO_PASSWORD"
+              helm lint charts/tasklist-backend --set image.tag="$V" --set-string mongo.url="$MONGO_URL"
+              helm lint charts/tasklist-frontend --set image.tag="$V"
+
+              helm upgrade --install tasklist-mongodb charts/tasklist-mongodb -n tasklist \
+                --set-string auth.rootPassword="$MONGO_PASSWORD" --wait --timeout 5m
+              helm upgrade --install tasklist-backend charts/tasklist-backend -n tasklist \
+                --set image.repository="$U/tasklist-backend" --set image.tag="$V" \
+                --set-string mongo.url="$MONGO_URL" --wait --timeout 5m
+              helm upgrade --install tasklist-frontend charts/tasklist-frontend -n tasklist \
+                --set image.repository="$U/tasklist-frontend" --set image.tag="$V" \
+                --wait --timeout 5m
+              helm list -n tasklist
+      workspaces:
+        - name: source
+          workspace: shared-data
+
+    - name: verify
+      runAfter: [ "deploy" ]
+      params:
+        - name: version
+          value: $(tasks.resolve-version.results.version)
+      taskSpec:
+        params:
+          - name: version
+        steps:
+          - name: verify-version
+            image: curlimages/curl:8.10.1
+            script: |
+              #!/bin/sh
+              set -eu
+              V="$(params.version)"
+              for i in $(seq 1 30); do
+                WEB="$(curl -fsS http://tasklist-frontend:3000/version || true)"
+                API="$(curl -fsS http://tasklist-backend:8080/api/info || true)"
+                echo "pokus $i  web=$WEB  api=$API"
+                if echo "$WEB" | grep -q "\"version\":\"$V\"" && echo "$API" | grep -q "\"version\":\"$V\""; then
+                  echo "OK: frontend aj backend bezia vo verzii $V"
+                  exit 0
+                fi
+                sleep 5
+              done
+              echo "CHYBA: v klastri nebezi verzia $V"
+              exit 1

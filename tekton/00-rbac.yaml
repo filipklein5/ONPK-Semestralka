@@ -1,0 +1,42 @@
+# ServiceAccount, pod ktorym bezi pipeline. Smie len to, co potrebuje helm upgrade --install --wait
+# pre tri charty v namespace tasklist (nie cluster-wide).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tasklist-pipeline
+  namespace: tasklist
+secrets:
+  - name: dockerhub-credentials
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tasklist-pipeline
+  namespace: tasklist
+rules:
+  - apiGroups: [""]
+    resources: ["services", "secrets", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events", "endpoints"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tasklist-pipeline
+  namespace: tasklist
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tasklist-pipeline
+subjects:
+  - kind: ServiceAccount
+    name: tasklist-pipeline
+    namespace: tasklist
