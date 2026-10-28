@@ -17,7 +17,7 @@ spec:
         name: tasklist-git
   values:
     image:
-      tag: "1.2.1"
+      tag: "1.2.0"
   valuesFrom:
     - kind: Secret
       name: tasklist-mongo
