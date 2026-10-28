@@ -1,0 +1,25 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tasklist-backend
+  namespace: tasklist
+spec:
+  interval: 1m
+  timeout: 5m
+  dependsOn:
+    - name: tasklist-mongodb
+  chart:
+    spec:
+      chart: ./charts/tasklist-backend
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: tasklist-git
+  values:
+    image:
+      tag: "1.1.1"
+  valuesFrom:
+    - kind: Secret
+      name: tasklist-mongo
+      valuesKey: mongoUrl
+      targetPath: mongo.url

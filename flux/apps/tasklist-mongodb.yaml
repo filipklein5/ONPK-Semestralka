@@ -1,0 +1,20 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tasklist-mongodb
+  namespace: tasklist
+spec:
+  interval: 1m
+  timeout: 5m
+  chart:
+    spec:
+      chart: ./charts/tasklist-mongodb
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: tasklist-git
+  valuesFrom:
+    - kind: Secret
+      name: tasklist-mongo
+      valuesKey: rootPassword
+      targetPath: auth.rootPassword

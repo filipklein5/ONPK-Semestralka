@@ -1,0 +1,26 @@
+# Bootstrap: Flux sleduje tento repo cez deploy key a aplikuje vsetko z ./flux/apps.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: tasklist-git
+  namespace: tasklist
+spec:
+  interval: 1m
+  url: ssh://git@github.com/filipklein5/ONPK-Semestralka.git
+  ref:
+    branch: main
+  secretRef:
+    name: git-credentials
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: tasklist-apps
+  namespace: tasklist
+spec:
+  interval: 1m
+  prune: true
+  path: ./flux/apps
+  sourceRef:
+    kind: GitRepository
+    name: tasklist-git
