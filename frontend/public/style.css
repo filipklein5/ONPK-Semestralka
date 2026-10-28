@@ -9,6 +9,53 @@
   --surface: #ffffff;
   --green: #16a37b;
   --red: #dc4c4c;
+  --bg: #f3f3f8;
+  --glow-a: #e5e4fb;
+  --glow-b: #dcecfa;
+  --input-bg: #f6f6fa;
+  --input-focus-bg: #fff;
+  --hover: #f2f2f7;
+  --row-hover: #fafafd;
+  --tick-bg: #fff;
+  --tick-border: #d2d3e2;
+  --err-bg: #fdeeee;
+  --btn-off: #c3c3d8;
+  --empty-icon: #cdcede;
+  --pip-off: #c3c4d4;
+  --shadow: rgba(29, 29, 43, 0.12);
+  --shadow-soft: rgba(29, 29, 43, 0.04);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --indigo: #8b8cf0;
+    --indigo-deep: #a3a4f5;
+    --indigo-wash: #2a2b4d;
+    --ink: #e8e8f2;
+    --soft: #a9acc4;
+    --faint: #7c7f98;
+    --line: #2a2b3d;
+    --surface: #1a1b27;
+    --green: #2bb88f;
+    --red: #ef6b6b;
+    --bg: #0f1018;
+    --glow-a: #1a1b3a;
+    --glow-b: #12253a;
+    --input-bg: #232436;
+    --input-focus-bg: #1a1b27;
+    --hover: #242538;
+    --row-hover: #1f2030;
+    --tick-bg: #1a1b27;
+    --tick-border: #444663;
+    --err-bg: #3a1f26;
+    --btn-off: #3a3b55;
+    --empty-icon: #3d3f5c;
+    --pip-off: #4a4c68;
+    --shadow: rgba(0, 0, 0, 0.5);
+    --shadow-soft: rgba(0, 0, 0, 0.3);
+    color-scheme: dark;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -23,9 +70,9 @@ body {
   display: flex;
   justify-content: center;
   background:
-    radial-gradient(1100px 520px at 15% -10%, #e5e4fb 0%, transparent 60%),
-    radial-gradient(900px 480px at 100% 0%, #dcecfa 0%, transparent 55%),
-    #f3f3f8;
+    radial-gradient(1100px 520px at 15% -10%, var(--glow-a) 0%, transparent 60%),
+    radial-gradient(900px 480px at 100% 0%, var(--glow-b) 0%, transparent 55%),
+    var(--bg);
   color: var(--ink);
   font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
         "Helvetica Neue", Arial, sans-serif;
@@ -41,8 +88,8 @@ body {
   background: var(--surface);
   border-radius: 20px;
   box-shadow:
-    0 1px 2px rgba(29, 29, 43, 0.04),
-    0 12px 32px -8px rgba(29, 29, 43, 0.12);
+    0 1px 2px var(--shadow-soft),
+    0 12px 32px -8px var(--shadow);
   overflow: hidden;
 }
 
@@ -110,7 +157,7 @@ form {
   padding: 13px 16px;
   font: inherit;
   color: var(--ink);
-  background: #f6f6fa;
+  background: var(--input-bg);
   border: 1.5px solid transparent;
   border-radius: 12px;
   transition: background 0.15s, border-color 0.15s;
@@ -118,7 +165,7 @@ form {
 #title::placeholder { color: var(--faint); }
 #title:focus {
   outline: none;
-  background: #fff;
+  background: var(--input-focus-bg);
   border-color: var(--indigo);
   box-shadow: 0 0 0 4px rgba(91, 91, 214, 0.12);
 }
@@ -142,14 +189,14 @@ form {
 }
 #add-btn:hover { background: var(--indigo-deep); }
 #add-btn:active { transform: scale(0.94); }
-#add-btn:disabled { background: #c3c3d8; cursor: default; }
+#add-btn:disabled { background: var(--btn-off); cursor: default; }
 
 .error {
   margin: 0 26px 16px;
   padding: 11px 14px;
   font-size: 14px;
   color: var(--red);
-  background: #fdeeee;
+  background: var(--err-bg);
   border-radius: 10px;
 }
 
@@ -173,7 +220,7 @@ form {
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
-.chip:hover { background: #f2f2f7; }
+.chip:hover { background: var(--hover); }
 .chip.is-active {
   color: var(--indigo);
   background: var(--indigo-wash);
@@ -192,7 +239,7 @@ form {
   animation: slide-in 0.22s ease both;
 }
 .list li:first-child { border-top: 0; }
-.list li:hover { background: #fafafd; }
+.list li:hover { background: var(--row-hover); }
 
 @keyframes slide-in {
   from { opacity: 0; transform: translateY(-4px); }
@@ -209,8 +256,8 @@ form {
   padding: 0;
   display: grid;
   place-items: center;
-  background: #fff;
-  border: 2px solid #d2d3e2;
+  background: var(--tick-bg);
+  border: 2px solid var(--tick-border);
   border-radius: 50%;
   cursor: pointer;
   transition: border-color 0.16s, background 0.16s, transform 0.08s;
@@ -271,7 +318,7 @@ li.done .text {
   fill: none; stroke-linecap: round;
 }
 .list li:hover .del, .del:focus-visible { opacity: 1; }
-.del:hover { background: #fdeeee; }
+.del:hover { background: var(--err-bg); }
 .del:hover svg { stroke: var(--red); }
 
 /* empty state */
@@ -288,7 +335,7 @@ li.done .text {
   display: block;
   width: 34px; height: 34px;
   margin: 0 auto 12px;
-  stroke: #cdcede; stroke-width: 1.6;
+  stroke: var(--empty-icon); stroke-width: 1.6;
   fill: none; stroke-linecap: round; stroke-linejoin: round;
 }
 
@@ -336,7 +383,7 @@ li.done .text {
 .pip {
   width: 7px; height: 7px;
   border-radius: 50%;
-  background: #c3c4d4;
+  background: var(--pip-off);
   flex-shrink: 0;
 }
 .pip.ok  { background: var(--green); }
