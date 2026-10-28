@@ -14,9 +14,9 @@ spec:
     - name: repo-url
       value: git@github.com:filipklein5/ONPK-Semestralka.git
     - name: revision
-      value: "main"
+      value: "v1.1.1"
     - name: version
-      value: "1.1.0"
+      value: ""
   workspaces:
     - name: shared-data
       volumeClaimTemplate:

@@ -1,0 +1,33 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+  generateName: tasklist-gitops-run-
+  namespace: tasklist
+spec:
+  serviceAccountName: tasklist-pipeline
+  pipelineRef:
+    name: tasklist-gitops
+  podTemplate:
+    securityContext:
+      fsGroup: 65532
+  params:
+    - name: repo-url
+      value: git@github.com:filipklein5/ONPK-Semestralka.git
+    - name: revision
+      value: "main"
+    - name: version
+      value: "1.2.0"
+  workspaces:
+    - name: shared-data
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 1Gi
+    - name: git-credentials
+      secret:
+        secretName: git-credentials
+    - name: dockerconfig
+      secret:
+        secretName: dockerhub-credentials

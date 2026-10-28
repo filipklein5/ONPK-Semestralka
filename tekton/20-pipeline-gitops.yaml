@@ -1,0 +1,205 @@
+apiVersion: tekton.dev/v1beta1
+kind: Pipeline
+metadata:
+  name: tasklist-gitops
+  namespace: tasklist
+spec:
+  description: |
+    Clone, urcenie semver verzie, build + push frontend a backend (buildah), zapis noveho tagu
+    do flux/apps/*.yaml a git push do main. Nasadenie robi Flux, verify caka na novu verziu.
+  params:
+    - name: repo-url
+      type: string
+    - name: revision
+      type: string
+      default: "main"
+    - name: version
+      type: string
+      default: ""
+    - name: dockerhub-user
+      type: string
+      default: "filipklein5"
+    - name: git-branch
+      type: string
+      default: "main"
+    - name: git-user-name
+      type: string
+      default: "tekton-bot"
+    - name: git-user-email
+      type: string
+      default: "tekton-bot@users.noreply.github.com"
+  workspaces:
+    - name: shared-data
+    - name: git-credentials
+    - name: dockerconfig
+  tasks:
+    - name: fetch-source
+      taskRef:
+        name: git-clone
+      params:
+        - name: url
+          value: $(params.repo-url)
+        - name: revision
+          value: $(params.revision)
+      workspaces:
+        - name: output
+          workspace: shared-data
+        - name: ssh-directory
+          workspace: git-credentials
+
+    - name: resolve-version
+      params:
+        - name: revision
+          value: $(params.revision)
+        - name: version
+          value: $(params.version)
+        - name: commit
+          value: $(tasks.fetch-source.results.commit)
+      taskSpec:
+        params:
+          - name: revision
+          - name: version
+          - name: commit
+        results:
+          - name: version
+        steps:
+          - name: resolve
+            image: alpine:3.18
+            script: |
+              #!/bin/sh
+              set -eu
+              REV="$(params.revision)"
+              VER="$(params.version)"
+              SHA="$(params.commit)"
+              if [ -n "$VER" ]; then
+                V="$VER"
+              else
+                case "$REV" in
+                  refs/tags/v[0-9]*) V="${REV#refs/tags/v}" ;;
+                  v[0-9]*)           V="${REV#v}" ;;
+                  *)                 V="0.0.0-$(printf '%s' "$SHA" | cut -c1-7)" ;;
+                esac
+              fi
+              echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
+                || { echo "Neplatna semver verzia: $V"; exit 1; }
+              echo "Verzia: $V"
+              printf '%s' "$V" > $(results.version.path)
+
+    - name: build-backend
+      taskRef:
+        name: buildah
+      params:
+        - name: IMAGE
+          value: "docker.io/$(params.dockerhub-user)/tasklist-backend:$(tasks.resolve-version.results.version)"
+        - name: CONTEXT
+          value: "./backend"
+        - name: DOCKERFILE
+          value: "./backend/Dockerfile"
+      workspaces:
+        - name: source
+          workspace: shared-data
+        - name: dockerconfig
+          workspace: dockerconfig
+
+    - name: build-frontend
+      taskRef:
+        name: buildah
+      params:
+        - name: IMAGE
+          value: "docker.io/$(params.dockerhub-user)/tasklist-frontend:$(tasks.resolve-version.results.version)"
+        - name: CONTEXT
+          value: "./frontend"
+        - name: DOCKERFILE
+          value: "./frontend/Dockerfile"
+      workspaces:
+        - name: source
+          workspace: shared-data
+        - name: dockerconfig
+          workspace: dockerconfig
+
+    - name: update-manifests
+      runAfter: [ "build-backend", "build-frontend" ]
+      params:
+        - name: version
+          value: $(tasks.resolve-version.results.version)
+        - name: git-branch
+          value: $(params.git-branch)
+        - name: git-user-name
+          value: $(params.git-user-name)
+        - name: git-user-email
+          value: $(params.git-user-email)
+      taskSpec:
+        params:
+          - name: version
+          - name: git-branch
+          - name: git-user-name
+          - name: git-user-email
+        workspaces:
+          - name: source
+          - name: ssh-directory
+        steps:
+          - name: bump-and-push
+            image: alpine/git:2.45.2
+            script: |
+              #!/bin/sh
+              set -eu
+              V="$(params.version)"
+              B="$(params.git-branch)"
+
+              cp -R "$(workspaces.ssh-directory.path)" /root/.ssh
+              chmod 700 /root/.ssh
+              chmod -R 400 /root/.ssh/*
+
+              apk add --no-cache yq
+
+              cd $(workspaces.source.path)
+              git config --global --add safe.directory $(workspaces.source.path)
+              git config --global user.name  "$(params.git-user-name)"
+              git config --global user.email "$(params.git-user-email)"
+
+              # build bezal z tagu (detached HEAD), manifesty menime na aktualnej vetve
+              git fetch --depth=1 origin "$B"
+              git checkout -B "$B" FETCH_HEAD
+
+              yq -i ".spec.values.image.tag = \"$V\"" flux/apps/tasklist-backend.yaml
+              yq -i ".spec.values.image.tag = \"$V\"" flux/apps/tasklist-frontend.yaml
+              grep -n "tag:" flux/apps/tasklist-backend.yaml flux/apps/tasklist-frontend.yaml
+
+              git add flux/apps
+              # bez zmeny (rovnaka verzia) sa nic nekomituje
+              git diff --cached --quiet || git commit -m "chore: release $V"
+              git push origin "$B"
+      workspaces:
+        - name: source
+          workspace: shared-data
+        - name: ssh-directory
+          workspace: git-credentials
+
+    - name: verify
+      runAfter: [ "update-manifests" ]
+      params:
+        - name: version
+          value: $(tasks.resolve-version.results.version)
+      taskSpec:
+        params:
+          - name: version
+        steps:
+          - name: verify-version
+            image: curlimages/curl:8.10.1
+            script: |
+              #!/bin/sh
+              set -eu
+              V="$(params.version)"
+              # Flux kontroluje git raz za minutu, rollout trva dalsie sekundy
+              for i in $(seq 1 60); do
+                WEB="$(curl -fsS http://tasklist-frontend:3000/version || true)"
+                API="$(curl -fsS http://tasklist-backend:8080/api/info || true)"
+                echo "pokus $i  web=$WEB  api=$API"
+                if echo "$WEB" | grep -q "\"version\":\"$V\"" && echo "$API" | grep -q "\"version\":\"$V\""; then
+                  echo "OK: Flux nasadil verziu $V"
+                  exit 0
+                fi
+                sleep 5
+              done
+              echo "CHYBA: Flux do 5 minut nenasadil verziu $V"
+              exit 1
