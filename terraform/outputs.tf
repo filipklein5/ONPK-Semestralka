@@ -1,0 +1,14 @@
+output "public_ip" {
+  description = "Verejná IP inštancie"
+  value       = aws_instance.minikube.public_ip
+}
+
+output "ssh" {
+  description = "Príkaz na pripojenie"
+  value       = "ssh ubuntu@${aws_instance.minikube.public_ip}"
+}
+
+output "app_url" {
+  description = "Adresa aplikácie"
+  value       = "http://${aws_instance.minikube.public_ip}:${var.node_port}"
+}
