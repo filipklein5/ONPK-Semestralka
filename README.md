@@ -17,6 +17,7 @@ charts/
   tasklist-mongodb/    Helm chart databázy
 tekton/         Tekton pipelines, RBAC a Triggers (CI/CD)
 flux/           Flux GitRepository a HelmReleases (GitOps)
+terraform/      Terraform pre AWS (VPC, EC2 s minikube)
 ```
 
 Každý chart má vlastné README s popisom parametrov. Zdrojové kódy aplikácie som nemenil, len som ich skopíroval zo zadania.
@@ -242,4 +243,74 @@ Negatívne testy: event so zlým podpisom (`X-Hub-Signature-256: sha256=0000`) a
 - **Komentáre v zsh.** V interaktívnom zsh `# yes` na konci príkazu nie je komentár, `kubectl auth can-i` ho dostal ako argument a zlyhal.
 - **`package-lock.json`.** Lokálny `npm install` ho vytvoril. Do gitu som ho nedal, repo ho zámerne nemá (`npm install`, nie `npm ci`).
 - **Helm 4 lokálne, Helm 3 v pipeline.** Lokálne mám Helm 4, pipeline používa `alpine/helm:3.16`. Upgrade releasov nasadených lokálne prešiel bez problémov.
-- **Architektúra images.** Buildah v pipeline buduje architektúru uzla (arm64 v minikube na Macu). Na EC2 (amd64) v časti 4 to pipeline zbuilduje pre amd64.
+- **Architektúra images.** Buildah v pipeline buduje architektúru uzla, takže tagy 1.1.0 až 1.2.1 sú len pre arm64 (minikube na Macu). Na amd64 serveri v AWS by nebežali, riešenie je v časti 4.
+
+## 4. Cloud
+
+Terraform je v `terraform/`. Spravil som základnú cestu, teda jednu EC2 inštanciu s minikube a v nej tie isté Helm charty ako lokálne. EKS som nerobil a state je lokálny.
+
+```
+terraform/
+  versions.tf     provider aws ~> 5.0
+  variables.tf    región, moja IP, typ inštancie, kľúč, NodePort
+  main.tf         VPC, Security Group, key pair, EC2
+  outputs.tf      verejná IP, ssh príkaz, adresa aplikácie
+  user_data.sh    Docker, kubectl, minikube, Helm a štart minikube
+```
+
+### Čo sa vytvorí
+
+VPC `10.0.0.0/16` z komunitného modulu `terraform-aws-modules/vpc/aws` (bez NAT, netreba), jeden verejný subnet `10.0.1.0/24` s Internet Gateway a jedna EC2 `c7i-flex.large` (2 vCPU, 4 GB) s Ubuntu 24.04, verejnou IP a diskom 30 GB (predvolených 8 GB je na Docker images málo). Security Group pustí dnu len SSH (22) a port aplikácie (30080), oboje iba z mojej IP ako `/32`. IP mám v `terraform.tfvars`, ktorý nie je v gite (rovnako ako state):
+
+```
+my_ip = "x.x.x.x"
+```
+
+Nástroje sa inštalujú cez `user_data`, takže po `terraform apply` a asi piatich minútach je na inštancii hotový Docker, kubectl, Helm a bežiaci minikube. Koniec inštalácie signalizuje súbor `~/READY`.
+
+### Ako sa dostať k aplikácii
+
+LoadBalancer by v minikube zostal `pending`, preto NodePort. Aby sa dal port otvoriť v Security Group, musí byť pevný, tak som do frontend chartu pridal voliteľné `service.nodePort` (v `values.schema.json` povolené 30000 až 32767, prázdne = náhodný port ako predtým). Druhá vec je minikube s docker driverom, kde node beží v kontajneri a jeho NodePort nie je z rozhrania inštancie vidieť. Preto sa štartuje s `--ports=30080:30080 --listen-address=0.0.0.0` (je v `user_data.sh`).
+
+### Nasadenie
+
+```bash
+cd terraform
+terraform init
+terraform apply
+
+scp -r ../charts ubuntu@<public_ip>:~/
+ssh ubuntu@<public_ip>
+```
+
+Na serveri to sú rovnaké príkazy ako v minikube, len frontend dostane pevný port:
+
+```bash
+export MONGO_PASSWORD=$(openssl rand -hex 12)
+
+helm upgrade --install tasklist-mongodb charts/tasklist-mongodb \
+  --namespace tasklist --create-namespace \
+  --set auth.rootPassword="$MONGO_PASSWORD"
+
+helm upgrade --install tasklist-backend charts/tasklist-backend -n tasklist \
+  --set image.tag=1.2.1 \
+  --set mongo.url="mongodb://root:${MONGO_PASSWORD}@tasklist-mongodb:27017/?authSource=admin"
+
+helm upgrade --install tasklist-frontend charts/tasklist-frontend -n tasklist \
+  --set image.tag=1.2.1 \
+  --set service.nodePort=30080
+```
+
+Aplikácia je potom na `http://<public_ip>:30080`. Po skončení všetko zmažem cez `terraform destroy` a v konzole skontrolujem, že nezostala žiadna inštancia ani Elastic IP.
+
+### Čo som overil
+
+- Cez verejnú IP odpovedá `/version` frontendu (`1.2.1`) aj `/api/info` backendu (`1.2.1`, `databaseConnected: true`) a v prehliadači sa zobrazí aplikácia s tmavým vzhľadom.
+- Úloha pridaná pri verzii 1.0.0 prežila upgrade na 1.2.1, lebo sa nereštartoval Mongo pod.
+
+### Na čo som narazil
+
+- **Región.** Zadanie používa eu-central-1, ale môj účet je na Free plane a AWS mi pri registrácii pridelilo Štokholm (eu-north-1). Vo Frankfurte aj v us-east-1 mi `CreateVpc`, `ImportKeyPair`, `DescribeImages` aj SSM vracali `explicit deny in a service control policy`, nepomohla ani rola `AccountFullAccessRole`. Chybu som dekódoval cez `aws sts decode-authorization-message`, kým som ju pochopil, a napísal som aj učiteľovi. `aws ec2 create-vpc --dry-run` prejde len v eu-north-1, preto je predvolená hodnota `region` tam.
+- **Typ inštancie.** `t3.medium` zo zadania Free plan odmietol (`not eligible for Free Tier`). Zo zoznamu povolených typov (`describe-instance-types --filters Name=free-tier-eligible,Values=true`) mal 4 GB RAM len `c7i-flex.large`, `t3.small` má 2 GB a minikube sa na ňom nerozbehne.
+- **Images len pre arm64.** Verzie 1.1.0 až 1.2.1 vznikli v Tekton pipeline na Macu, takže sú iba arm64 a na amd64 serveri by skončili na `exec format error`. Najprv som preto nasadil 1.0.0 (multi-arch), ale to je ešte bez tmavého vzhľadu. Nakoniec som 1.2.1 zbuildoval ručne pre obe architektúry cez `docker buildx` (rovnaký postup ako v Multi-arch images) a prepísal ním pôvodný tag.
+- **Helm na nesprávnom počítači.** Prvé `helm upgrade --install` som omylom pustil na Macu a nie na serveri. Zlyhalo na konflikte s Fluxom (`helm-controller` vlastní polia v lokálnom klastri), takže sa nič nezmenilo, ale v `helm history` ostali neúspešné revízie.
