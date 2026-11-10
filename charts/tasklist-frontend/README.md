@@ -22,6 +22,7 @@ Backend má bežať v tom istom namespace pod menom `tasklist-backend`. Keď neb
 | config.backendUrl | `BACKEND_URL`, kam sa preposielajú požiadavky na `/api` | http://tasklist-backend:8080 |
 | service.type | ClusterIP, NodePort alebo LoadBalancer | NodePort |
 | service.port | port Service | 3000 |
+| service.nodePort | pevný NodePort (30000-32767), len pre typ NodePort; prázdny = Kubernetes vyberie náhodný | "" |
 | resources | requests a limits | pozri values.yaml |
 | livenessProbe, readinessProbe | sondy na `/healthz` | pozri values.yaml |
 
