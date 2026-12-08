@@ -42,3 +42,15 @@ helm upgrade --install tasklist-frontend ./charts/tasklist-frontend -n tasklist 
 
 Porty môžu byť celé čísla od 1 do 65535.
 Na AWS nastavuje Ingress profil. Prístup cez port-forward funguje pri každom type Service.
+
+## Helm test
+
+Po nasadení frontendu, backendu a MongoDB spustite test z terminálu.
+
+```bash
+helm test tasklist-frontend -n tasklist --timeout 3m
+```
+
+Očakávaný výsledok je `Succeeded`. Test volá internú frontend Service. Overí verziu cez `/version` a cez proxy `/api/info` overí, že backend vracia verziu, identifikátor inštancie a `databaseConnected: true`. Test funguje v oboch profiloch. Prístup cez verejný Ingress sa overuje samostatne.
+
+Pri zlyhaní použite `kubectl -n tasklist logs pod/tasklist-frontend-test` a `kubectl -n tasklist describe pod/tasklist-frontend-test`. Pri chybe proxy skontrolujte `config.backendUrl`, backend Service a jeho endpointy.

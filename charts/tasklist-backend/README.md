@@ -39,3 +39,15 @@ Pre externú databázu vytvorte vlastný Secret s kľúčom `MONGO_URL` a zadajt
 
 Porty môžu byť celé čísla od 1 do 65535.
 Obe sondy overujú HTTP proces. Pripojenie k MongoDB overte cez `/api/info` a `databaseConnected`.
+
+## Helm test
+
+Po nasadení MongoDB a backendu spustite test z terminálu.
+
+```bash
+helm test tasklist-backend -n tasklist --timeout 3m
+```
+
+Očakávaný výsledok je `Succeeded`. Test volá internú backend Service a overí `/healthz` so stavom `ok`, verziu z tagu obrazu a `databaseConnected: true` v `/api/info`. Čítanie cez `/api/todos` potvrdí, že backend vie v čase testu načítať dáta z MongoDB. Odpoveď s úlohami sa nevypisuje.
+
+Pri zlyhaní použite `kubectl -n tasklist logs pod/tasklist-backend-test` a `kubectl -n tasklist describe pod/tasklist-backend-test`. Pri chybe pripojenia najprv spustite MongoDB Helm test a skontrolujte referenciu na Secret v backende.

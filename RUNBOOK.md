@@ -15,6 +15,28 @@ Pred zásahom overte `kubectl config current-context` a vlastníka releasov. Pre
 
 Ak chcete obísť vonkajšiu sieť pri diagnostike, použite `kubectl -n tasklist port-forward svc/tasklist-frontend 3000:3000` a skontrolujte `/version` a `/api/info` na `127.0.0.1:3000`.
 
+## Helm testy
+
+Po dokončení rolloutov spustite testy v poradí MongoDB, backend a frontend. V príkazoch použite namespace a názvy releasov svojho nasadenia. Fungujú po priamom Helm alebo Tekton nasadení aj po Flux reconcile.
+
+```bash
+helm test tasklist-mongodb -n tasklist --timeout 3m &&
+helm test tasklist-backend -n tasklist --timeout 3m &&
+helm test tasklist-frontend -n tasklist --timeout 3m
+```
+
+Úspešný výsledok je `Succeeded` a návratový kód 0. MongoDB overí `ping` a autentifikáciu z existujúceho Secretu, backend zdravie, verziu a čítanie z databázy cez `/api/todos`, frontend verziu a odpoveď backendu cez `/api/info`. Testy používajú interné služby v oboch profiloch a nemenia aplikačné dáta. Pre automatické spustenie po inštalácii alebo upgrade vo Fluxe možno na príslušnom HelmRelease zapnúť `spec.test.enable`. V Tekton postupe spustite príkazy po úspešnom nasadení.
+
+Helm odstráni úspešný testovací pod. Neúspešný pod zostane pre diagnostiku a pri ďalšom spustení ho Helm nahradí.
+
+```bash
+kubectl -n tasklist describe pod/tasklist-backend-test
+kubectl -n tasklist logs pod/tasklist-backend-test
+kubectl -n tasklist get svc,endpointslice
+```
+
+Názov podu nahraďte podľa neúspešného chartu. Ak pod ešte nemá logy, v jeho udalostiach hľadajte problém so stiahnutím obrazu, naplánovaním podu alebo načítaním Secretu. Pri chybe MongoDB si cez `kubectl -n tasklist describe secret tasklist-mongodb` overte názvy kľúčov. Verejnú cestu cez AWS Ingress overte cez URL z Terraformu.
+
 ## Aktualizácia a rollback
 
 V priamom Helm režime spustite `scripts/install.sh` s pôvodným profilom. Pri rollbacku aplikačného release zistite revíziu cez `helm history -n tasklist <release>` a vráťte ju cez `helm rollback -n tasklist <release> <rev> --wait`. Pri bežnej aktualizácii aplikácie ponechajte hodnoty a obraz MongoDB rovnaké. Zmena Mongo pod šablóny môže nahradiť pod a vymazať `emptyDir`.

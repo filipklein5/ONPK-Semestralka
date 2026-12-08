@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Chart.Name }}-test
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- mergeOverwrite (include "tasklist-backend.labels" . | fromYaml) (dict "app.kubernetes.io/name" (printf "%s-test" .Chart.Name)) | toYaml | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 90
+  automountServiceAccountToken: false
+  containers:
+    - name: test
+      image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      env:
+        - name: SERVICE_URL
+          value: {{ printf "http://%s:%v" .Chart.Name .Values.service.port | quote }}
+        - name: EXPECTED_VERSION
+          value: {{ .Values.image.tag | quote }}
+      command: ["node", "-e"]
+      args:
+        - |
+          const { setTimeout: delay } = require("node:timers/promises");
+          const { SERVICE_URL, EXPECTED_VERSION } = process.env;
+
+          async function getJson(path) {
+            let response, body;
+            try {
+              response = await fetch(SERVICE_URL + path, {
+                redirect: "error", signal: AbortSignal.timeout(4000)
+              });
+              if (response.status === 200) body = await response.json();
+            } catch {
+              throw new Error(path + ": request failed or response is not JSON");
+            }
+            if (response.status !== 200) throw new Error(path + ": HTTP " + response.status);
+            return body;
+          }
+
+          async function run() {
+            for (let attempt = 1; attempt <= 6; attempt++) {
+              try {
+                const health = await getJson("/healthz");
+                if (health?.status !== "ok") throw new Error("/healthz: expected status=ok");
+
+                const info = await getJson("/api/info");
+                if (info?.version !== EXPECTED_VERSION) {
+                  throw new Error("/api/info: expected backend version matching the release image tag");
+                }
+                if (info.databaseConnected !== true) {
+                  throw new Error("/api/info: expected databaseConnected=true");
+                }
+
+                const todos = await getJson("/api/todos");
+                if (!Array.isArray(todos)) throw new Error("/api/todos: expected a successful database read");
+                console.log("Backend Service, health, version and MongoDB connectivity passed");
+                return;
+              } catch (error) {
+                if (attempt === 6) {
+                  console.error(error.message);
+                  process.exitCode = 1;
+                } else {
+                  await delay(2000);
+                }
+              }
+            }
+          }
+          run();

@@ -1,0 +1,56 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Chart.Name }}-test
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- mergeOverwrite (include "tasklist-mongodb.labels" . | fromYaml) (dict "app.kubernetes.io/name" (printf "%s-test" .Chart.Name)) | toYaml | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 90
+  automountServiceAccountToken: false
+  containers:
+    - name: test
+      image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      env:
+        - name: MONGO_ADDRESS
+          value: {{ printf "%s:%v" .Chart.Name .Values.service.port | quote }}
+        - name: MONGO_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Chart.Name }}
+              key: MONGO_INITDB_ROOT_USERNAME
+        - name: MONGO_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Chart.Name }}
+              key: MONGO_INITDB_ROOT_PASSWORD
+      command: ["/bin/sh", "-ec"]
+      args:
+        - |
+          for attempt in 1 2 3; do
+            if mongosh --nodb --norc --quiet --eval '
+              const { MONGO_ADDRESS, MONGO_USERNAME, MONGO_PASSWORD } = process.env;
+              const credentials = encodeURIComponent(MONGO_USERNAME) + ":" +
+                encodeURIComponent(MONGO_PASSWORD);
+              const db = connect("mongodb://" + credentials + "@" + MONGO_ADDRESS +
+                "/admin?serverSelectionTimeoutMS=4000");
+              const status = db.runCommand({ connectionStatus: 1 });
+              const users = status.authInfo.authenticatedUsers;
+              if (status.ok !== 1 || users.length !== 1 ||
+                  users[0].user !== MONGO_USERNAME || users[0].db !== "admin" ||
+                  db.runCommand({ ping: 1 }).ok !== 1) {
+                quit(1);
+              }
+            ' >/dev/null 2>&1; then
+              echo "MongoDB ping and Secret authentication passed"
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep 2; fi
+          done
+          echo "MongoDB test failed: check Service endpoints and Secret credentials" >&2
+          exit 1

@@ -33,3 +33,15 @@ Chart pri prvom nasadení vytvorí Secret `tasklist-mongodb`. Používa ho Mongo
 
 Porty môžu byť celé čísla od 1 do 65535.
 Pri upgrade majú údaje v existujúcom Secrete prednosť pred prvotnými hodnotami `auth`.
+
+## Helm test
+
+Po nasadení MongoDB spustite test z terminálu.
+
+```bash
+helm test tasklist-mongodb -n tasklist --timeout 3m
+```
+
+Očakávaný výsledok je `Succeeded`. Test použije klienta `mongosh` z MongoDB obrazu chartu. Cez internú Service overí autentifikovanú reláciu v databáze `admin` a vykoná `ping`. Prihlasovacie údaje načíta z existujúceho Secretu. Test nevypisuje ich hodnoty a nemení databázové záznamy.
+
+Pri zlyhaní použite `kubectl -n tasklist logs pod/tasklist-mongodb-test` a `kubectl -n tasklist describe pod/tasklist-mongodb-test`. Overte port Service, pripravenosť MongoDB podu a existenciu požadovaných kľúčov cez `kubectl -n tasklist describe secret tasklist-mongodb`.

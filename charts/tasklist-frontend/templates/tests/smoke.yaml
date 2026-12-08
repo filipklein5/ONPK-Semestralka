@@ -1,0 +1,66 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Chart.Name }}-test
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- mergeOverwrite (include "tasklist-frontend.labels" . | fromYaml) (dict "app.kubernetes.io/name" (printf "%s-test" .Chart.Name)) | toYaml | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 90
+  automountServiceAccountToken: false
+  containers:
+    - name: test
+      image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      env:
+        - name: SERVICE_URL
+          value: {{ printf "http://%s:%v" .Chart.Name .Values.service.port | quote }}
+        - name: EXPECTED_VERSION
+          value: {{ .Values.image.tag | quote }}
+      command: ["node", "-e"]
+      args:
+        - |
+          const { setTimeout: delay } = require("node:timers/promises");
+          const { SERVICE_URL, EXPECTED_VERSION } = process.env;
+
+          async function check(path, matches, expected) {
+            let response, body;
+            try {
+              response = await fetch(SERVICE_URL + path, {
+                redirect: "error", signal: AbortSignal.timeout(4000)
+              });
+              if (response.status === 200) body = await response.json();
+            } catch {
+              throw new Error(path + ": request failed or response is not JSON");
+            }
+            if (response.status !== 200) throw new Error(path + ": HTTP " + response.status);
+            if (!body || !matches(body)) throw new Error(path + ": expected " + expected);
+          }
+
+          async function run() {
+            for (let attempt = 1; attempt <= 6; attempt++) {
+              try {
+                await check("/version", body => body.version === EXPECTED_VERSION,
+                  "frontend version matching the release image tag");
+                await check("/api/info", body =>
+                  typeof body.version === "string" && body.version.length > 0 &&
+                  typeof body.instance === "string" && body.instance.length > 0 &&
+                  body.databaseConnected === true,
+                  "backend version, instance and databaseConnected=true via the proxy");
+                console.log("Frontend Service, version and backend proxy passed");
+                return;
+              } catch (error) {
+                if (attempt === 6) {
+                  console.error(error.message);
+                  process.exitCode = 1;
+                } else {
+                  await delay(2000);
+                }
+              }
+            }
+          }
+          run();
