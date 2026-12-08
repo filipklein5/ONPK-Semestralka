@@ -2,6 +2,36 @@
 
 TaskList eviduje úlohy. Frontend poskytuje web a preposiela `/api` na interný backend. Backend ukladá úlohy do MongoDB. Tri Helm charty sa používajú lokálne aj na AWS.
 
+## Architektúra
+
+```mermaid
+flowchart TD
+    browser(["Prehliadač"])
+
+    subgraph cluster["Kubernetes v Minikube"]
+        traefik["Traefik Ingress<br/>NodePort na AWS"]
+        frontend["tasklist-frontend<br/>Web a proxy"]
+        backend["tasklist-backend<br/>REST API · ClusterIP"]
+        mongo[("tasklist-mongodb<br/>MongoDB · ClusterIP")]
+
+        traefik -->|"HTTP"| frontend
+        frontend -->|"/api"| backend
+        backend -->|"Čítanie a zápis"| mongo
+    end
+
+    browser -->|"AWS cez verejnú IP EC2"| traefik
+    browser -->|"Lokálne cez port-forward"| frontend
+
+    classDef web fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef api fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef data fill:#dcfce7,stroke:#16a34a,color:#14532d
+    class traefik,frontend web
+    class backend api
+    class mongo data
+```
+
+Na AWS pripraví EC2 s Minikube Terraform. Security Group povoľuje prístup na port Traefiku zo zadanej verejnej IP. Frontend tam používa internú Service typu `ClusterIP`. MongoDB používa `emptyDir`, takže dáta pri nahradení MongoDB podu zaniknú.
+
 ## Rýchly štart v Minikube
 
 Potrebujete Git, Docker, Minikube, kubectl a Helm 3.19 alebo kompatibilný Helm 4. Inštalácia používa verejné obrazy verzie `1.3.0` pre `linux/amd64` aj `linux/arm64`.
