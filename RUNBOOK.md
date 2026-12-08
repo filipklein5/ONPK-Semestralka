@@ -88,12 +88,13 @@ Pre Triggers pripravte Secret `github-webhook-secret` s kľúčom `secretToken` 
 kubectl -n tasklist create secret generic github-webhook-secret \
   --from-file=secretToken=/cesta/k/webhook-tokenu
 kubectl -n tasklist port-forward svc/el-tasklist-listener 8090:8080
-# V inom termináli: ./tekton/triggers/send-push-event.sh v1.3.0 owner/repository
+# V inom termináli nastavte RELEASE_TAG na existujúci Git tag vo formáte vX.Y.Z.
+# ./tekton/triggers/send-push-event.sh "$RELEASE_TAG" owner/repository
 ```
 
 Podpísaný event vytvorí PipelineRun pre existujúci release tag. Pri negatívnom teste skontrolujte, že nový PipelineRun nevznikol. Samotný HTTP stav EventListenera na to nestačí.
 
-Tekton Buildah publikuje pre architektúru uzla. Pre referenčný release použite Docker Buildx s builderom pre obe platformy, `jq` a Docker Hub autentifikáciu cez `docker login`. Skript berie oba build kontexty z rovnakého Git commitu a odmieta prepísať existujúci tag:
+Tekton Buildah publikuje pre architektúru uzla. Pre Tekton run použite samostatný tag, napríklad verziu s príponou `-rc.1`, aby run neprepísal multiarch tag. Pre referenčný release použite Docker Buildx s builderom pre obe platformy, `jq` a Docker Hub autentifikáciu cez `docker login`. Skript berie oba build kontexty z rovnakého Git commitu a odmieta prepísať existujúci tag:
 
 ```bash
 ./scripts/publish-images.sh <git-ref> <nova-verzia> <dockerhub-user>

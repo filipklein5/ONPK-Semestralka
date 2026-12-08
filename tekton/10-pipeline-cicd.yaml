@@ -26,6 +26,9 @@ spec:
     - name: npm-registry
       type: string
       default: https://registry.npmjs.org
+    - name: buildah-image
+      type: string
+      default: quay.io/buildah/stable:v1@sha256:b4233607ac1fc8c8c2d4eafec0fa89ccd688e93f4009aa3a0e0b4da9047b58a1
   workspaces:
     - name: shared-data
     - name: deploy-config
@@ -93,8 +96,11 @@ spec:
           value: "./backend"
         - name: DOCKERFILE
           value: "./backend/Dockerfile"
-        - name: BUILD_EXTRA_ARGS
-          value: "--build-arg NPM_REGISTRY=$(params.npm-registry)"
+        - name: BUILDER_IMAGE
+          value: $(params.buildah-image)
+        - name: BUILD_ARGS
+          value:
+            - NPM_REGISTRY=$(params.npm-registry)
       workspaces:
         - name: source
           workspace: shared-data
@@ -111,8 +117,11 @@ spec:
           value: "./frontend"
         - name: DOCKERFILE
           value: "./frontend/Dockerfile"
-        - name: BUILD_EXTRA_ARGS
-          value: "--build-arg NPM_REGISTRY=$(params.npm-registry)"
+        - name: BUILDER_IMAGE
+          value: $(params.buildah-image)
+        - name: BUILD_ARGS
+          value:
+            - NPM_REGISTRY=$(params.npm-registry)
       workspaces:
         - name: source
           workspace: shared-data
