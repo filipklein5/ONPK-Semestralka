@@ -144,7 +144,7 @@ spec:
           - name: deploy-config
         steps:
           - name: helm-deploy
-            image: alpine/helm:3.19.2
+            image: docker.io/alpine/helm:3.19.0@sha256:aef9b56f64e866207d9591d0abd8f6d767b36aadd12edf68f8a719716d9d29c9
             env:
               - { name: VERSION, value: "$(params.version)" }
               - { name: DOCKERHUB_USER, value: "$(params.dockerhub-user)" }
