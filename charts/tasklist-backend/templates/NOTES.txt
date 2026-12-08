@@ -1,13 +1,9 @@
-TaskList backend {{ .Values.image.tag }} nasadeny ako "{{ .Release.Name }}" v namespace "{{ .Release.Namespace }}".
+TaskList backend {{ .Values.image.tag }} | namespace {{ .Release.Namespace }}
 
-Service je typu ClusterIP, backend nie je dostupny zvonku klastra. Adresa v klastri:
-  http://{{ .Chart.Name }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+Backend má internú Service na porte {{ .Values.service.port }}.
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ .Chart.Name }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Chart.Name }} 8080:{{ .Values.service.port }}
+  curl -fsS http://127.0.0.1:8080/api/info
 
-Overenie cez port-forward:
-  kubectl port-forward --namespace {{ .Release.Namespace }} svc/{{ .Chart.Name }} 8080:{{ .Values.service.port }}
-  curl http://localhost:8080/api/info
-  Ocakavany vystup: verzia {{ .Values.image.tag }} a "databaseConnected": true (false, ak MongoDB nebezi alebo nesedi heslo).
-
-Load balancing:
-  kubectl scale deployment/{{ .Chart.Name }} --namespace {{ .Release.Namespace }} --replicas=3
-  Po obnoveni stranky sa v paticke meni identifikacia instancie (nazov pod-u).
+Očakávaný výstup obsahuje verziu {{ .Values.image.tag }} a databaseConnected: true.
+Pri chybe skontrolujte MongoDB, existenciu Secretu a dostupnosť Mongo Service.

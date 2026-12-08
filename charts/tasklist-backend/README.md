@@ -1,32 +1,41 @@
 # tasklist-backend
 
-Helm chart pre backend aplikácie TaskList (Node.js + Express, REST API, dáta ukladá do MongoDB). Service je vždy ClusterIP, takže backend je vidieť iba vnútri klastra.
-
-## Inštalácia
-
-`MONGO_URL` obsahuje heslo, preto ho nedávam do `values.yaml` ani do gitu. Zadá sa až pri nasadení, chart z neho vytvorí Secret a backend si ho berie cez `secretKeyRef`:
+REST API pre úlohy. Pri bežnom nasadení potrebuje MongoDB chart v tom istom namespace. Backend načíta `MONGO_URL` z Kubernetes Secretu. `INSTANCE_NAME` pochádza z názvu podu.
 
 ```bash
-helm upgrade --install tasklist-backend ./charts/tasklist-backend -n tasklist \
-  --set image.tag=1.0.0 \
-  --set mongo.url="mongodb://root:${MONGO_PASSWORD}@tasklist-mongodb:27017/?authSource=admin"
+helm upgrade --install tasklist-backend ./charts/tasklist-backend -n tasklist
 ```
 
-Keď `mongo.url` nezadám, chart sa nevyrenderuje (`required`).
+Pre externú databázu vytvorte vlastný Secret s kľúčom `MONGO_URL` a zadajte jeho meno cez `--set mongo.existingSecret=my-mongo`. Podporovaný je aj explicitný `mongo.url`, ktorý chart uloží do vlastného Secretu. Citlivú hodnotu spravujte mimo Gitu. Pri zmene URI v externom Secrete obnovte backend pody.
 
 ## Parametre
 
-| Parameter | Čo to je | Default |
+| Parameter | Predvolená hodnota | Význam |
 |---|---|---|
-| replicaCount | koľko replík sa spustí | 2 |
-| image.repository | image na Docker Hube | filipklein5/tasklist-backend |
-| image.tag | semver tag image, ide aj do `APP_VERSION` | 1.0.0 |
-| image.pullPolicy | kedy sa image sťahuje | IfNotPresent |
-| config.port | `PORT` | 8080 |
-| config.mongoDb | `MONGO_DB` | todos |
-| mongo.url | `MONGO_URL` (s heslom), ide do Secretu. V gite musí byť prázdne | "" |
-| service.port | port Service (typ je vždy ClusterIP) | 8080 |
-| resources | requests a limits | pozri values.yaml |
-| livenessProbe, readinessProbe | sondy na `/healthz` | pozri values.yaml |
+| `environment` | `local` | Označenie prostredia. Povolené je local alebo aws. |
+| `replicaCount` | `2` | Počet replík. Minimum je 1. |
+| `image.repository` | `filipklein5/tasklist-backend` | Repozitár kontajnerového obrazu. |
+| `image.tag` | `1.2.1` | SemVer tag bez prefixu v. Určuje aj APP_VERSION. Použite nový tag pri novom builde. |
+| `image.digest` | `""` | Voliteľný digest OCI indexu alebo manifestu vo formáte sha256:… . |
+| `image.pullPolicy` | `IfNotPresent` | Politika sťahovania obrazu. Podporované sú IfNotPresent, Always a Never. |
+| `config.port` | `8080` | Premenná PORT v kontajneri. |
+| `config.mongoDb` | `todos` | Premenná MONGO_DB. Povolené sú písmená, číslice, podčiarkovník a pomlčka, najviac 63 znakov. |
+| `mongo.existingSecret` | `tasklist-mongodb` | Meno Secretu s kľúčom MONGO_URL. |
+| `mongo.servicePort` | `27017` | Port Mongo Service. Pri zmene sa obnovia backend pody. |
+| `mongo.url` | `""` | Voliteľné mongodb:// alebo mongodb+srv:// URI s prednosťou pred existujúcim Secretom. Zadávajte mimo Gitu. |
+| `service.port` | `8080` | Port internej Service typu ClusterIP. |
+| `resources.requests.cpu` | `100m` | CPU požiadavka. |
+| `resources.requests.memory` | `128Mi` | Pamäťová požiadavka. |
+| `resources.limits.cpu` | `500m` | CPU limit. |
+| `resources.limits.memory` | `256Mi` | Pamäťový limit. |
+| `livenessProbe.httpGet.path` | `/healthz` | HTTP endpoint sondy. |
+| `livenessProbe.httpGet.port` | `http` | Pomenovaný port kontajnera pre HTTP sondu. |
+| `livenessProbe.initialDelaySeconds` | `10` | Oneskorenie prvej sondy v sekundách. |
+| `livenessProbe.periodSeconds` | `10` | Interval sondy v sekundách. |
+| `readinessProbe.httpGet.path` | `/healthz` | HTTP endpoint sondy. |
+| `readinessProbe.httpGet.port` | `http` | Pomenovaný port kontajnera pre HTTP sondu. |
+| `readinessProbe.initialDelaySeconds` | `5` | Oneskorenie prvej sondy v sekundách. |
+| `readinessProbe.periodSeconds` | `5` | Interval sondy v sekundách. |
 
-`INSTANCE_NAME` sa berie z mena podu, preto sa v pätičke stránky mení pri rôznych replikách. Backend nemá `/readyz`, iba `/healthz`, preto ho používajú obe sondy.
+Porty môžu byť celé čísla od 1 do 65535.
+Obe sondy overujú HTTP proces. Pripojenie k MongoDB overte cez `/api/info` a `databaseConnected`.

@@ -1,0 +1,4 @@
+image:
+  repository: docker.io/filipklein5/tasklist-frontend
+  tag: "1.2.1"
+  digest: sha256:0daa483302e08acd664d1393c77088079d37f18fe12fe3efc32afc2727e3e3e5

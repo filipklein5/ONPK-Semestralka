@@ -1,0 +1,5 @@
+environment: aws
+service:
+  type: ClusterIP
+ingress:
+  enabled: true

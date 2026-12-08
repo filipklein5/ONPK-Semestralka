@@ -1,10 +1,9 @@
-MongoDB {{ .Values.image.tag }} nasadena ako "{{ .Release.Name }}" v namespace "{{ .Release.Namespace }}".
+MongoDB {{ .Values.image.tag }} | namespace {{ .Release.Namespace }}
 
-Adresa v klastri (ClusterIP, zvonku nedostupna):
-  {{ .Chart.Name }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ .Chart.Name }}
+  kubectl -n {{ .Release.Namespace }} get svc {{ .Chart.Name }}
+  kubectl -n {{ .Release.Namespace }} describe secret {{ .Chart.Name }}
 
-Connection string pre backend (MONGO_URL):
-  mongodb://{{ .Values.auth.rootUsername }}:<heslo>@{{ .Chart.Name }}:{{ .Values.service.port }}/?authSource=admin
-
-UPOZORNENIE: ulozisko je emptyDir, pri restarte pod-u sa vsetky data stratia (zamerne zjednodusenie).
-Heslo si databaza nastavi iba pri prvom starte; pri zmene auth.rootPassword treba pod s novou databazou vytvorit znova.
+MongoDB je dostupná iba v klastri. Prihlásenie sa vytvára pri prvom nasadení.
+Pri upgrade sa používajú údaje zo Secretu {{ .Chart.Name }}.
+Dáta v emptyDir sa stratia pri nahradení MongoDB podu. Pred zásahom postupujte podľa RUNBOOK.md.

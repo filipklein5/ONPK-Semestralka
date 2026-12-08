@@ -2,8 +2,9 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["replicaCount", "image", "config", "service", "resources"],
+  "required": ["environment", "replicaCount", "image", "config", "service", "ingress", "resources"],
   "properties": {
+    "environment": { "type": "string", "enum": ["local", "aws"] },
     "replicaCount": { "type": "integer", "minimum": 1 },
     "image": {
       "type": "object",
@@ -16,6 +17,7 @@
           "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$",
           "description": "Semver tag image (latest nie je povoleny)"
         },
+        "digest": { "type": "string", "pattern": "^$|^sha256:[a-f0-9]{64}$" },
         "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
       }
     },
@@ -42,6 +44,16 @@
             { "type": "string", "maxLength": 0 }
           ]
         }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "className", "host"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string", "minLength": 1 },
+        "host": { "type": "string" }
       }
     },
     "resources": {

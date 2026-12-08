@@ -14,5 +14,6 @@ Spolocne labels.
 app.kubernetes.io/version: {{ .Values.image.tag | quote }}
 app.kubernetes.io/component: backend
 app.kubernetes.io/part-of: tasklist
+tasklist.onpk/environment: {{ .Values.environment | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}

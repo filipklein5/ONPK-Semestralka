@@ -9,6 +9,17 @@ terraform {
   }
 }
 
+locals {
+  common_tags = {
+    Project     = "tasklist"
+    Environment = "aws"
+  }
+}
+
 provider "aws" {
   region = var.region
+
+  default_tags {
+    tags = local.common_tags
+  }
 }

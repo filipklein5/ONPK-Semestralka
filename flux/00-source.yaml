@@ -1,4 +1,4 @@
-# Bootstrap: Flux sleduje tento repo cez deploy key a aplikuje vsetko z ./flux/apps.
+# Bootstrap: Flux sleduje tento repo cez verejné HTTPS a aplikuje vsetko z ./flux/apps.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata:
@@ -6,11 +6,9 @@ metadata:
   namespace: tasklist
 spec:
   interval: 1m
-  url: ssh://git@github.com/filipklein5/ONPK-Semestralka.git
+  url: https://github.com/filipklein5/ONPK-Semestralka.git
   ref:
     branch: main
-  secretRef:
-    name: git-credentials
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

@@ -1,16 +1,21 @@
+environment: local
+
 replicaCount: 2
 
 image:
   repository: filipklein5/tasklist-backend
-  tag: "1.0.0"
+  tag: "1.2.1"
+  digest: ""
   pullPolicy: IfNotPresent
 
 config:
   port: 8080
   mongoDb: todos
 
-# connection string s heslom, necommitovať
 mongo:
+  existingSecret: tasklist-mongodb
+  servicePort: 27017
+  # Voliteľný externý URI. Citlivú hodnotu neukladať do Gitu.
   url: ""
 
 service:

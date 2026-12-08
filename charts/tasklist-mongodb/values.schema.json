@@ -2,8 +2,9 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["image", "auth", "service", "resources"],
+  "required": ["environment", "image", "auth", "service", "resources"],
   "properties": {
+    "environment": { "type": "string", "enum": ["local", "aws"] },
     "image": {
       "type": "object",
       "additionalProperties": false,
@@ -11,6 +12,7 @@
       "properties": {
         "repository": { "type": "string", "minLength": 1 },
         "tag": { "type": "string", "minLength": 1, "not": { "const": "latest" } },
+        "digest": { "type": "string", "pattern": "^$|^sha256:[a-f0-9]{64}$" },
         "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
       }
     },
@@ -19,7 +21,7 @@
       "additionalProperties": false,
       "required": ["rootUsername", "rootPassword"],
       "properties": {
-        "rootUsername": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,32}$" },
+        "rootUsername": { "type": "string", "pattern": "^$|^[A-Za-z0-9_-]{1,32}$" },
         "rootPassword": {
           "type": "string",
           "pattern": "^[A-Za-z0-9._~-]*$",

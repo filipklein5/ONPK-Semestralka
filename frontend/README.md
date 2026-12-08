@@ -8,7 +8,7 @@ There is no build step. The files in `public/` are the application as it runs.
 ## Running it
 
 ```bash
-npm install
+npm ci
 node server.js
 ```
 

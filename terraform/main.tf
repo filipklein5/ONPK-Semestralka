@@ -2,9 +2,9 @@
 # Oficiálny komunitný modul vytvorí VPC, subnet, IGW aj route table.
 module "vpc" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "~> 5.0"
+  version = "5.21.0"
 
-  name = "onpk-vpc"
+  name = "${var.name_prefix}-vpc"
   cidr = "10.0.0.0/16"
 
   azs                = ["${var.region}a"]
@@ -14,8 +14,8 @@ module "vpc" {
 
 # 4. Security Group: iba SSH a port aplikácie, oboje len z mojej IP (nie 0.0.0.0/0).
 resource "aws_security_group" "app" {
-  name        = "onpk-app"
-  description = "SSH a NodePort aplikacie len z mojej IP"
+  name        = "${var.name_prefix}-app"
+  description = "SSH a Ingress NodePort z povolenej IP"
   vpc_id      = module.vpc.vpc_id
 
   ingress {
@@ -27,7 +27,7 @@ resource "aws_security_group" "app" {
   }
 
   ingress {
-    description = "NodePort aplikacie"
+    description = "Ingress NodePort"
     from_port   = var.node_port
     to_port     = var.node_port
     protocol    = "tcp"
@@ -44,7 +44,7 @@ resource "aws_security_group" "app" {
 }
 
 resource "aws_key_pair" "admin" {
-  key_name   = "onpk-admin"
+  key_name   = "${var.name_prefix}-admin"
   public_key = file(pathexpand(var.public_key_path))
 }
 
@@ -76,6 +76,8 @@ resource "aws_instance" "minikube" {
   })
   user_data_replace_on_change = true
 
+  volume_tags = local.common_tags
+
   # Docker obrazy a minikube zaberú viac ako predvolených 8 GB.
   root_block_device {
     volume_size = 30
@@ -83,6 +85,6 @@ resource "aws_instance" "minikube" {
   }
 
   tags = {
-    Name = "onpk-minikube"
+    Name = "${var.name_prefix}-minikube"
   }
 }

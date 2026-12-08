@@ -1,0 +1,15 @@
+ingressClass:
+  enabled: true
+  isDefaultClass: false
+providers:
+  kubernetesIngress:
+    enabled: true
+    ingressClass: traefik
+  kubernetesCRD:
+    enabled: false
+service:
+  type: NodePort
+ports:
+  websecure:
+    expose:
+      default: false

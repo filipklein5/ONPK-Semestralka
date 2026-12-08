@@ -14,7 +14,10 @@ spec:
         kind: GitRepository
         name: tasklist-git
   valuesFrom:
-    - kind: Secret
-      name: tasklist-mongo
-      valuesKey: rootPassword
-      targetPath: auth.rootPassword
+    - kind: ConfigMap
+      name: tasklist-deploy-config
+      valuesKey: mongodb.yaml
+    - kind: ConfigMap
+      name: tasklist-deploy-config
+      valuesKey: mongo-port
+      targetPath: service.port

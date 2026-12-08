@@ -1,8 +1,11 @@
+environment: local
+
 replicaCount: 2
 
 image:
   repository: filipklein5/tasklist-frontend
-  tag: "1.0.0"
+  tag: "1.2.1"
+  digest: ""
   pullPolicy: IfNotPresent
 
 config:
@@ -13,6 +16,11 @@ service:
   type: NodePort
   port: 3000
   nodePort: ""
+
+ingress:
+  enabled: false
+  className: traefik
+  host: ""
 
 resources:
   requests:

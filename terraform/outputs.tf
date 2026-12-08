@@ -12,3 +12,8 @@ output "app_url" {
   description = "Adresa aplikácie"
   value       = "http://${aws_instance.minikube.public_ip}:${var.node_port}"
 }
+
+output "ingress_node_port" {
+  description = "NodePort pre príkaz scripts/install.sh aws"
+  value       = var.node_port
+}

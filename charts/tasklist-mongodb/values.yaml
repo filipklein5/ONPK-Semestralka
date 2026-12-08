@@ -1,11 +1,14 @@
+environment: local
+
 image:
   repository: mongo
   tag: "7"
+  digest: ""
   pullPolicy: IfNotPresent
 
 auth:
-  rootUsername: root
-  # odovzdava sa pri nasadeni - necommitovať
+  # Prázdne hodnoty sa vygenerujú pri prvom nasadení.
+  rootUsername: ""
   rootPassword: ""
 
 service:

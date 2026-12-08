@@ -15,6 +15,14 @@ spec:
       sourceRef:
         kind: GitRepository
         name: tasklist-git
-  values:
-    image:
-      tag: "1.2.0"
+  valuesFrom:
+    - kind: ConfigMap
+      name: tasklist-deploy-config
+      valuesKey: frontend.yaml
+    - kind: ConfigMap
+      name: tasklist-deploy-config
+      valuesKey: frontend-profile.yaml
+    - kind: ConfigMap
+      name: tasklist-deploy-config
+      valuesKey: frontend-port
+      targetPath: service.port

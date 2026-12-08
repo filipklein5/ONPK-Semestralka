@@ -2,8 +2,9 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["replicaCount", "image", "config", "mongo", "service", "resources"],
+  "required": ["environment", "replicaCount", "image", "config", "mongo", "service", "resources"],
   "properties": {
+    "environment": { "type": "string", "enum": ["local", "aws"] },
     "replicaCount": { "type": "integer", "minimum": 1 },
     "image": {
       "type": "object",
@@ -16,6 +17,7 @@
           "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$",
           "description": "Semver tag image (latest nie je povoleny)"
         },
+        "digest": { "type": "string", "pattern": "^$|^sha256:[a-f0-9]{64}$" },
         "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
       }
     },
@@ -31,8 +33,10 @@
     "mongo": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["url"],
+      "required": ["url", "existingSecret", "servicePort"],
       "properties": {
+        "existingSecret": { "type": "string", "minLength": 1 },
+        "servicePort": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "url": { "type": "string", "pattern": "^$|^mongodb(\\+srv)?://.+" }
       }
     },

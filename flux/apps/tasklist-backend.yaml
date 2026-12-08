@@ -15,11 +15,14 @@ spec:
       sourceRef:
         kind: GitRepository
         name: tasklist-git
-  values:
-    image:
-      tag: "1.2.0"
   valuesFrom:
-    - kind: Secret
-      name: tasklist-mongo
-      valuesKey: mongoUrl
-      targetPath: mongo.url
+    - kind: ConfigMap
+      name: tasklist-deploy-config
+      valuesKey: backend.yaml
+    - kind: ConfigMap
+      name: tasklist-deploy-config
+      valuesKey: backend-profile.yaml
+    - kind: ConfigMap
+      name: tasklist-deploy-config
+      valuesKey: mongo-port
+      targetPath: mongo.servicePort

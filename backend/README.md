@@ -5,7 +5,7 @@ Express REST API storing todos in MongoDB.
 ## Running it
 
 ```bash
-npm install
+npm ci
 node server.js
 ```
 

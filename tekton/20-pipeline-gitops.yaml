@@ -1,4 +1,4 @@
-apiVersion: tekton.dev/v1beta1
+apiVersion: tekton.dev/v1
 kind: Pipeline
 metadata:
   name: tasklist-gitops
@@ -19,6 +19,11 @@ spec:
     - name: dockerhub-user
       type: string
       default: "filipklein5"
+    - name: npm-registry
+      type: string
+      default: https://registry.npmjs.org
+    - name: push-url
+      type: string
     - name: git-branch
       type: string
       default: "main"
@@ -32,6 +37,7 @@ spec:
     - name: shared-data
     - name: git-credentials
     - name: dockerconfig
+    - name: deploy-config
   tasks:
     - name: fetch-source
       taskRef:
@@ -44,8 +50,6 @@ spec:
       workspaces:
         - name: output
           workspace: shared-data
-        - name: ssh-directory
-          workspace: git-credentials
 
     - name: resolve-version
       params:
@@ -64,13 +68,14 @@ spec:
           - name: version
         steps:
           - name: resolve
-            image: alpine:3.18
+            image: alpine:3.22.2
+            env:
+              - { name: REV, value: "$(params.revision)" }
+              - { name: VER, value: "$(params.version)" }
+              - { name: SHA, value: "$(params.commit)" }
             script: |
               #!/bin/sh
               set -eu
-              REV="$(params.revision)"
-              VER="$(params.version)"
-              SHA="$(params.commit)"
               if [ -n "$VER" ]; then
                 V="$VER"
               else
@@ -95,6 +100,8 @@ spec:
           value: "./backend"
         - name: DOCKERFILE
           value: "./backend/Dockerfile"
+        - name: BUILD_EXTRA_ARGS
+          value: "--build-arg NPM_REGISTRY=$(params.npm-registry)"
       workspaces:
         - name: source
           workspace: shared-data
@@ -111,6 +118,8 @@ spec:
           value: "./frontend"
         - name: DOCKERFILE
           value: "./frontend/Dockerfile"
+        - name: BUILD_EXTRA_ARGS
+          value: "--build-arg NPM_REGISTRY=$(params.npm-registry)"
       workspaces:
         - name: source
           workspace: shared-data
@@ -122,6 +131,10 @@ spec:
       params:
         - name: version
           value: $(tasks.resolve-version.results.version)
+        - name: push-url
+          value: $(params.push-url)
+        - name: dockerhub-user
+          value: $(params.dockerhub-user)
         - name: git-branch
           value: $(params.git-branch)
         - name: git-user-name
@@ -131,6 +144,8 @@ spec:
       taskSpec:
         params:
           - name: version
+          - name: push-url
+          - name: dockerhub-user
           - name: git-branch
           - name: git-user-name
           - name: git-user-email
@@ -138,37 +153,59 @@ spec:
           - name: source
           - name: ssh-directory
         steps:
-          - name: bump-and-push
+          - name: checkout
             image: alpine/git:2.45.2
+            workingDir: $(workspaces.source.path)
+            env:
+              - { name: GIT_BRANCH, value: "$(params.git-branch)" }
             script: |
               #!/bin/sh
               set -eu
-              V="$(params.version)"
-              B="$(params.git-branch)"
-
-              cp -R "$(workspaces.ssh-directory.path)" /root/.ssh
-              chmod 700 /root/.ssh
-              chmod -R 400 /root/.ssh/*
-
-              apk add --no-cache yq
-
-              cd $(workspaces.source.path)
-              git config --global --add safe.directory $(workspaces.source.path)
-              git config --global user.name  "$(params.git-user-name)"
-              git config --global user.email "$(params.git-user-email)"
-
-              # build bezal z tagu (detached HEAD), manifesty menime na aktualnej vetve
-              git fetch --depth=1 origin "$B"
-              git checkout -B "$B" FETCH_HEAD
-
-              yq -i ".spec.values.image.tag = \"$V\"" flux/apps/tasklist-backend.yaml
-              yq -i ".spec.values.image.tag = \"$V\"" flux/apps/tasklist-frontend.yaml
-              grep -n "tag:" flux/apps/tasklist-backend.yaml flux/apps/tasklist-frontend.yaml
-
-              git add flux/apps
-              # bez zmeny (rovnaka verzia) sa nic nekomituje
-              git diff --cached --quiet || git commit -m "chore: release $V"
-              git push origin "$B"
+              git check-ref-format --branch "$GIT_BRANCH" >/dev/null
+              git -c safe.directory="$PWD" fetch --depth=1 origin "refs/heads/$GIT_BRANCH"
+              git -c safe.directory="$PWD" checkout -B "$GIT_BRANCH" FETCH_HEAD
+          - name: edit-images
+            image: mikefarah/yq:4.44.3
+            workingDir: $(workspaces.source.path)
+            securityContext:
+              runAsUser: 0
+            env:
+              - { name: VERSION, value: "$(params.version)" }
+              - { name: DOCKERHUB_USER, value: "$(params.dockerhub-user)" }
+            script: |
+              #!/bin/sh
+              set -eu
+              for component in backend frontend; do
+                export IMAGE_REPOSITORY="docker.io/$DOCKERHUB_USER/tasklist-$component"
+                yq -i '.spec.values.image = {"repository": strenv(IMAGE_REPOSITORY), "tag": strenv(VERSION), "digest": ""}' \
+                  "flux/apps/tasklist-$component.yaml"
+              done
+          - name: push
+            image: alpine/git:2.45.2
+            workingDir: $(workspaces.source.path)
+            env:
+              - { name: VERSION, value: "$(params.version)" }
+              - { name: PUSH_URL, value: "$(params.push-url)" }
+              - { name: GIT_BRANCH, value: "$(params.git-branch)" }
+              - { name: GIT_USER_NAME, value: "$(params.git-user-name)" }
+              - { name: GIT_USER_EMAIL, value: "$(params.git-user-email)" }
+              - { name: SSH_DIR, value: "$(workspaces.ssh-directory.path)" }
+            script: |
+              #!/bin/sh
+              set -eu
+              case "$PUSH_URL" in
+                git@github.com:*) ;;
+                *) echo "Use a GitHub SSH push URL" >&2; exit 2 ;;
+              esac
+              install -d -m 700 /root/.ssh
+              install -m 600 "$SSH_DIR/identity" /root/.ssh/id_ed25519
+              install -m 644 "$SSH_DIR/known_hosts" /root/.ssh/known_hosts
+              git config --global --add safe.directory "$PWD"
+              git config --local user.name "$GIT_USER_NAME"
+              git config --local user.email "$GIT_USER_EMAIL"
+              git add flux/apps/tasklist-backend.yaml flux/apps/tasklist-frontend.yaml
+              git diff --cached --quiet || git commit -m "chore: release $VERSION"
+              git push -- "$PUSH_URL" "HEAD:refs/heads/$GIT_BRANCH"
       workspaces:
         - name: source
           workspace: shared-data
@@ -183,19 +220,25 @@ spec:
       taskSpec:
         params:
           - name: version
+        workspaces:
+          - name: deploy-config
         steps:
           - name: verify-version
             image: curlimages/curl:8.10.1
+            env:
+              - { name: VERSION, value: "$(params.version)" }
+              - { name: DEPLOY_CONFIG, value: "$(workspaces.deploy-config.path)" }
             script: |
               #!/bin/sh
               set -eu
-              V="$(params.version)"
+              V="$VERSION"
+              URL="http://tasklist-frontend:$(cat "$DEPLOY_CONFIG/frontend-port")"
               # Flux kontroluje git raz za minutu, rollout trva dalsie sekundy
               for i in $(seq 1 60); do
-                WEB="$(curl -fsS http://tasklist-frontend:3000/version || true)"
-                API="$(curl -fsS http://tasklist-backend:8080/api/info || true)"
+                WEB="$(curl -fsS "$URL/version" || true)"
+                API="$(curl -fsS "$URL/api/info" || true)"
                 echo "pokus $i  web=$WEB  api=$API"
-                if echo "$WEB" | grep -q "\"version\":\"$V\"" && echo "$API" | grep -q "\"version\":\"$V\""; then
+                if echo "$WEB" | grep -Fq "\"version\":\"$V\"" && echo "$API" | grep -Fq "\"version\":\"$V\"" && echo "$API" | grep -Fq '"databaseConnected":true'; then
                   echo "OK: Flux nasadil verziu $V"
                   exit 0
                 fi
@@ -203,3 +246,6 @@ spec:
               done
               echo "CHYBA: Flux do 5 minut nenasadil verziu $V"
               exit 1
+      workspaces:
+        - name: deploy-config
+          workspace: deploy-config

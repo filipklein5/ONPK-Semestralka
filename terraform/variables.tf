@@ -7,6 +7,11 @@ variable "region" {
 variable "my_ip" {
   description = "Moja verejná IP adresa (bez /32). SSH aj aplikácia sa povolia len z nej."
   type        = string
+
+  validation {
+    condition     = can(cidrnetmask("${var.my_ip}/32"))
+    error_message = "my_ip musí byť verejná IPv4 adresa bez masky."
+  }
 }
 
 variable "instance_type" {
@@ -22,13 +27,29 @@ variable "public_key_path" {
 }
 
 variable "node_port" {
-  description = "NodePort frontendu (30000-32767). Rovnaký port je v Security Group aj v Helm chartu."
+  description = "Traefik NodePort (30000-32767). Používa ho aj Security Group a Minikube."
   type        = number
   default     = 30080
+
+  validation {
+    condition     = var.node_port >= 30000 && var.node_port <= 32767 && floor(var.node_port) == var.node_port
+    error_message = "node_port musí byť celé číslo v rozsahu 30000–32767."
+  }
 }
 
 variable "ami_id" {
   description = "ID AMI. Prázdne = automaticky najnovší Ubuntu 24.04 LTS amd64 od Canonicalu v danom regióne."
   type        = string
   default     = ""
+}
+
+variable "name_prefix" {
+  description = "Prefix názvov AWS zdrojov. Pre samostatné nasadenie v tom istom účte použite jedinečný prefix a state."
+  type        = string
+  default     = "onpk"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{1,30}[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix musí mať 3–32 malých písmen, číslic alebo pomlčiek, začínať písmenom a končiť písmenom alebo číslicou."
+  }
 }

@@ -1,19 +1,22 @@
-TaskList frontend {{ .Values.image.tag }} nasadeny ako "{{ .Release.Name }}" v namespace "{{ .Release.Namespace }}".
+TaskList frontend {{ .Values.image.tag }} | namespace {{ .Release.Namespace }}
 
-  BACKEND_URL:  {{ .Values.config.backendUrl }}
-  Service typ:  {{ .Values.service.type }}
-
-Ako sa dostat na aplikaciu:
-{{- if eq .Values.service.type "NodePort" }}
-  minikube:  minikube service {{ .Chart.Name }} --namespace {{ .Release.Namespace }}
-  inak:      http://<ip-nodu>:$(kubectl get svc {{ .Chart.Name }} --namespace {{ .Release.Namespace }} -o jsonpath='{.spec.ports[0].nodePort}')
-{{- else if eq .Values.service.type "LoadBalancer" }}
-  kubectl get svc {{ .Chart.Name }} --namespace {{ .Release.Namespace }} --watch
-  (adresa sa objavi v stlpci EXTERNAL-IP; v minikube treba "minikube tunnel")
+{{- if .Values.ingress.enabled }}
+Ingress používa triedu {{ .Values.ingress.className }} a cestu /.
+  kubectl -n {{ .Release.Namespace }} get ingress {{ .Chart.Name }}
+{{- if .Values.ingress.host }}
+  Otvorte http://{{ .Values.ingress.host }} na porte Ingress controllera.
 {{- else }}
-  kubectl port-forward --namespace {{ .Release.Namespace }} svc/{{ .Chart.Name }} 8080:{{ .Values.service.port }}
-  a otvorte http://localhost:8080
+  Na AWS použite URL z príkazu terraform -chdir=terraform output -raw app_url.
+{{- end }}
+{{- else if eq .Values.service.type "NodePort" }}
+  minikube service {{ .Chart.Name }} -n {{ .Release.Namespace }} --url
+{{- else if eq .Values.service.type "LoadBalancer" }}
+  kubectl -n {{ .Release.Namespace }} get svc {{ .Chart.Name }} --watch
+  Na lokálnom Minikube môže byť potrebný príkaz minikube tunnel.
 {{- end }}
 
-Overenie: v paticke stranky musi byt verzia frontendu {{ .Values.image.tag }}; stavovy riadok hlasi
-pripojenie, len ak je nasadeny backend.
+Prístup cez port-forward funguje so všetkými typmi Service:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Chart.Name }} 3000:{{ .Values.service.port }}
+  curl -fsS http://127.0.0.1:3000/version
+  curl -fsS http://127.0.0.1:3000/api/info
+V /api/info očakávajte databaseConnected: true.

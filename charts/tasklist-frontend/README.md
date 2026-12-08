@@ -1,29 +1,44 @@
 # tasklist-frontend
 
-Helm chart pre frontend aplikácie TaskList (Node.js + Express). Ukazuje statickú stránku a všetko, čo príde na `/api`, posiela na backend. Zvonku klastra je dostupný iba frontend.
-
-## Inštalácia
+Webové UI a proxy pre požiadavky pod `/api`. V Minikube je predvolený NodePort. Na AWS používa profil `ClusterIP` a Ingress cez Traefik.
 
 ```bash
-helm upgrade --install tasklist-frontend ./charts/tasklist-frontend -n tasklist --set image.tag=1.0.0
+helm upgrade --install tasklist-frontend ./charts/tasklist-frontend -n tasklist
+# Ukážka zmeny pre klaster s dostupným Traefik controllerom
+helm upgrade --install tasklist-frontend ./charts/tasklist-frontend -n tasklist \
+  --set service.type=ClusterIP --set ingress.enabled=true
 ```
-
-Backend má bežať v tom istom namespace pod menom `tasklist-backend`. Keď nebeží, frontend sa aj tak spustí, len v stavovom riadku napíše, že backend nie je dostupný.
 
 ## Parametre
 
-| Parameter | Čo to je | Default |
+| Parameter | Predvolená hodnota | Význam |
 |---|---|---|
-| replicaCount | koľko replík sa spustí | 2 |
-| image.repository | image na Docker Hube | filipklein5/tasklist-frontend |
-| image.tag | semver tag image, ide aj do `APP_VERSION` | 1.0.0 |
-| image.pullPolicy | kedy sa image sťahuje | IfNotPresent |
-| config.port | `PORT` | 3000 |
-| config.backendUrl | `BACKEND_URL`, kam sa preposielajú požiadavky na `/api` | http://tasklist-backend:8080 |
-| service.type | ClusterIP, NodePort alebo LoadBalancer | NodePort |
-| service.port | port Service | 3000 |
-| service.nodePort | pevný NodePort (30000-32767), len pre typ NodePort; prázdny = Kubernetes vyberie náhodný | "" |
-| resources | requests a limits | pozri values.yaml |
-| livenessProbe, readinessProbe | sondy na `/healthz` | pozri values.yaml |
+| `environment` | `local` | Označenie prostredia. Povolené je local alebo aws. |
+| `replicaCount` | `2` | Počet replík. Minimum je 1. |
+| `image.repository` | `filipklein5/tasklist-frontend` | Repozitár kontajnerového obrazu. |
+| `image.tag` | `1.2.1` | SemVer tag bez prefixu v. Určuje aj APP_VERSION. Použite nový tag pri novom builde. |
+| `image.digest` | `""` | Voliteľný digest OCI indexu alebo manifestu vo formáte sha256:… . |
+| `image.pullPolicy` | `IfNotPresent` | Politika sťahovania obrazu. Podporované sú IfNotPresent, Always a Never. |
+| `config.port` | `3000` | Premenná PORT v kontajneri. |
+| `config.backendUrl` | `http://tasklist-backend:8080` | BACKEND_URL pre serverové proxy. Podporuje http a https. |
+| `service.type` | `NodePort` | Podporované typy sú ClusterIP, NodePort a LoadBalancer. |
+| `service.port` | `3000` | Port Kubernetes Service, na ktorý smeruje aj Ingress. |
+| `service.nodePort` | `""` | Pevný NodePort 30000–32767 pre typ NodePort. Prázdny nastaví automatický port. |
+| `ingress.enabled` | `false` | Pridá Kubernetes Ingress s cestou /. |
+| `ingress.className` | `traefik` | Meno existujúcej IngressClass. |
+| `ingress.host` | `""` | Voliteľný DNS hostname. Prázdna hodnota umožní prístup cez IP. |
+| `resources.requests.cpu` | `50m` | CPU požiadavka. |
+| `resources.requests.memory` | `64Mi` | Pamäťová požiadavka. |
+| `resources.limits.cpu` | `250m` | CPU limit. |
+| `resources.limits.memory` | `128Mi` | Pamäťový limit. |
+| `livenessProbe.httpGet.path` | `/healthz` | HTTP endpoint sondy. |
+| `livenessProbe.httpGet.port` | `http` | Pomenovaný port kontajnera pre HTTP sondu. |
+| `livenessProbe.initialDelaySeconds` | `5` | Oneskorenie prvej sondy v sekundách. |
+| `livenessProbe.periodSeconds` | `10` | Interval sondy v sekundách. |
+| `readinessProbe.httpGet.path` | `/healthz` | HTTP endpoint sondy. |
+| `readinessProbe.httpGet.port` | `http` | Pomenovaný port kontajnera pre HTTP sondu. |
+| `readinessProbe.initialDelaySeconds` | `3` | Oneskorenie prvej sondy v sekundách. |
+| `readinessProbe.periodSeconds` | `5` | Interval sondy v sekundách. |
 
-Typ Service je v hodnotách a nie v šablóne, aby sa ten istý chart dal použiť v minikube (NodePort), na EC2 (NodePort) aj v EKS (`--set service.type=LoadBalancer`) bez úpravy šablón.
+Porty môžu byť celé čísla od 1 do 65535.
+Na AWS nastavuje Ingress profil. Prístup cez port-forward funguje pri každom type Service.

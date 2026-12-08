@@ -1,29 +1,35 @@
 # tasklist-mongodb
 
-Helm chart pre databázu. Používa oficiálny image `mongo:7` bez úprav, beží jedna inštancia a Service je ClusterIP, takže zvonku klastra sa na ňu nedá dostať.
-
-## Inštalácia
+Jedna inštancia MongoDB s internou Service a úložiskom `emptyDir`. Nahradenie podu vymaže dáta. Pre export a obnovu použite [runbook](../../RUNBOOK.md).
 
 ```bash
-helm upgrade --install tasklist-mongodb ./charts/tasklist-mongodb -n tasklist --create-namespace \
-  --set auth.rootPassword="${MONGO_PASSWORD}"
+helm upgrade --install tasklist-mongodb ./charts/tasklist-mongodb -n tasklist --create-namespace
 ```
 
-Chart si vytvorí Secret `tasklist-mongodb` s `MONGO_INITDB_ROOT_USERNAME` a `MONGO_INITDB_ROOT_PASSWORD` a ten pripojí do kontajnera. Heslo sa zadáva ako hodnota pri nasadení (`required`, nikdy v gite). Nechávam ho zámerne na volajúcom a negenerujem ho v chart-e: pri každom `helm upgrade` by sa vygenerovalo nové, kým databáza by si ponechala pôvodné a backend by sa prestal pripájať (`databaseConnected: false`).
-
-## Úložisko
-
-Dáta sú v `emptyDir`, po reštarte podu zmiznú. Je to zjednodušenie podľa zadania. Deployment má jednu repliku a stratégiu `Recreate` (dve repliky by mali každá vlastnú prázdnu databázu).
+Chart pri prvom nasadení vytvorí Secret `tasklist-mongodb`. Používa ho MongoDB aj backend. Pri upgrade chart načíta existujúce meno a heslo z klastra. Ak existujúcej inštalácii chýba Secret, obnovte ho zo zálohy. Lokálny `helm template` vykresľuje jednorazové skúšobné hodnoty bez prístupu ku klastra.
 
 ## Parametre
 
-| Parameter | Čo to je | Default |
+| Parameter | Predvolená hodnota | Význam |
 |---|---|---|
-| image.repository | oficiálny image | mongo |
-| image.tag | tag image | "7" |
-| image.pullPolicy | kedy sa image sťahuje | IfNotPresent |
-| auth.rootUsername | meno admin používateľa | root |
-| auth.rootPassword | heslo, povinné, nedávať do gitu | "" |
-| service.port | port Service (typ je vždy ClusterIP) | 27017 |
-| resources | requests a limits | pozri values.yaml |
-| livenessProbe, readinessProbe | TCP sondy na port 27017 | pozri values.yaml |
+| `environment` | `local` | Označenie prostredia. Povolené je local alebo aws. |
+| `image.repository` | `mongo` | Repozitár kontajnerového obrazu. |
+| `image.tag` | `7` | Tag obrazu okrem latest. |
+| `image.digest` | `""` | Voliteľný digest OCI indexu alebo manifestu vo formáte sha256:… . |
+| `image.pullPolicy` | `IfNotPresent` | Politika sťahovania obrazu. Podporované sú IfNotPresent, Always a Never. |
+| `auth.rootUsername` | `""` | Prázdna hodnota vygeneruje meno. Pri prvom nasadení možno zadať 1–32 znakov A–Z, a–z, 0–9, podčiarkovník a pomlčku. |
+| `auth.rootPassword` | `""` | Prázdna hodnota vygeneruje silné heslo. Voliteľné prvotné heslo môže obsahovať písmená, číslice a znaky . _ ~ -. |
+| `service.port` | `27017` | Port internej Service. Hodnota sa použije v generovanom Mongo URI. |
+| `resources.requests.cpu` | `100m` | CPU požiadavka. |
+| `resources.requests.memory` | `256Mi` | Pamäťová požiadavka. |
+| `resources.limits.cpu` | `500m` | CPU limit. |
+| `resources.limits.memory` | `1Gi` | Pamäťový limit. |
+| `livenessProbe.tcpSocket.port` | `mongodb` | Pomenovaný port kontajnera pre TCP sondu. |
+| `livenessProbe.initialDelaySeconds` | `30` | Oneskorenie prvej sondy v sekundách. |
+| `livenessProbe.periodSeconds` | `10` | Interval sondy v sekundách. |
+| `readinessProbe.tcpSocket.port` | `mongodb` | Pomenovaný port kontajnera pre TCP sondu. |
+| `readinessProbe.initialDelaySeconds` | `10` | Oneskorenie prvej sondy v sekundách. |
+| `readinessProbe.periodSeconds` | `5` | Interval sondy v sekundách. |
+
+Porty môžu byť celé čísla od 1 do 65535.
+Pri upgrade majú údaje v existujúcom Secrete prednosť pred prvotnými hodnotami `auth`.
