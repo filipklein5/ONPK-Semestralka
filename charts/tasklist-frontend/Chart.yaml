@@ -3,4 +3,4 @@ name: tasklist-frontend
 description: TaskList web UI (Node.js 20 + Express). Serves the static UI and proxies /api to the backend.
 type: application
 version: 0.3.0
-appVersion: "1.2.1"
+appVersion: "1.3.0"

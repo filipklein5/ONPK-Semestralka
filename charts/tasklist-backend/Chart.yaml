@@ -3,4 +3,4 @@ name: tasklist-backend
 description: TaskList REST API (Node.js 20 + Express). Stores todos in MongoDB. Reachable only inside the cluster.
 type: application
 version: 0.3.0
-appVersion: "1.2.1"
+appVersion: "1.3.0"

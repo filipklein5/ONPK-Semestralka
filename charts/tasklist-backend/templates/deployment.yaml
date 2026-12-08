@@ -1,3 +1,11 @@
+{{- if and (not .Values.mongo.url) (eq .Values.mongo.existingSecret "tasklist-mongodb") -}}
+  {{- with lookup "v1" "Secret" .Release.Namespace .Values.mongo.existingSecret -}}
+    {{- $port := get (default dict .metadata.annotations) "tasklist.onpk/mongo-service-port" -}}
+    {{- if and $port (ne $port (toString $.Values.mongo.servicePort)) -}}
+      {{- fail "MongoDB has not published the requested service port in its Secret. Reconcile MongoDB first." -}}
+    {{- end -}}
+  {{- end -}}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

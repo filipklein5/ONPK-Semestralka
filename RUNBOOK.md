@@ -101,7 +101,7 @@ Tekton Buildah publikuje pre architektúru uzla. Pre referenčný release použi
 
 Ak sieť blokuje npm registry, skript prijíma alternatívnu dôveryhodnú URL cez `NPM_REGISTRY`. Integritu balíkov overujú lockfile súbory.
 
-Po úspechu aktualizujte tag a vypísané digesty v `deploy/backend-image.yaml` a `deploy/frontend-image.yaml` spolu. Ak publikovanie skončí po prvom obraze, pre ďalší pokus použite nový spoločný tag. Aktuálne referencie `1.2.1` sú pripnuté na overené OCI indexy pre `linux/amd64` a `linux/arm64`.
+Po úspechu aktualizujte tag a vypísané digesty v `deploy/backend-image.yaml` a `deploy/frontend-image.yaml` spolu. Ak publikovanie skončí po prvom obraze, pre ďalší pokus použite nový spoločný tag. Aktuálne referencie `1.3.0` sú pripnuté na overené OCI indexy pre `linux/amd64` a `linux/arm64`.
 
 ## Stop, štart a zrušenie AWS
 

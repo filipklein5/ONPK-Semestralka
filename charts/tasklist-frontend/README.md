@@ -16,7 +16,7 @@ helm upgrade --install tasklist-frontend ./charts/tasklist-frontend -n tasklist 
 | `environment` | `local` | Označenie prostredia. Povolené je local alebo aws. |
 | `replicaCount` | `2` | Počet replík. Minimum je 1. |
 | `image.repository` | `filipklein5/tasklist-frontend` | Repozitár kontajnerového obrazu. |
-| `image.tag` | `1.2.1` | SemVer tag bez prefixu v. Určuje aj APP_VERSION. Použite nový tag pri novom builde. |
+| `image.tag` | `1.3.0` | SemVer tag bez prefixu v. Určuje aj APP_VERSION. Použite nový tag pri novom builde. |
 | `image.digest` | `""` | Voliteľný digest OCI indexu alebo manifestu vo formáte sha256:… . |
 | `image.pullPolicy` | `IfNotPresent` | Politika sťahovania obrazu. Podporované sú IfNotPresent, Always a Never. |
 | `config.port` | `3000` | Premenná PORT v kontajneri. |

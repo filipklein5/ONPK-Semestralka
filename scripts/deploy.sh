@@ -5,7 +5,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 config=${1:?Usage: deploy.sh <config-directory> [image-repository-prefix image-tag]}
 repository=${2:-}
 tag=${3:-}
-if [ -n "$repository" ] && [ -z "$tag" ] || [ -z "$repository" ] && [ -n "$tag" ]; then
+if { [ -n "$repository" ] && [ -z "$tag" ]; } || { [ -z "$repository" ] && [ -n "$tag" ]; }; then
   echo "Pass both the image repository prefix and tag, or neither." >&2
   exit 2
 fi

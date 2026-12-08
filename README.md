@@ -4,7 +4,7 @@ TaskList eviduje úlohy. Frontend poskytuje web a preposiela `/api` na interný 
 
 ## Rýchly štart v Minikube
 
-Potrebujete Git, Docker, Minikube, kubectl a Helm 3.19 alebo kompatibilný Helm 4. Inštalácia používa verejné obrazy pre `linux/amd64` aj `linux/arm64`.
+Potrebujete Git, Docker, Minikube, kubectl a Helm 3.19 alebo kompatibilný Helm 4. Inštalácia používa verejné obrazy verzie `1.3.0` pre `linux/amd64` aj `linux/arm64`.
 
 ```bash
 git clone https://github.com/filipklein5/ONPK-Semestralka.git
@@ -25,6 +25,8 @@ curl -fsS http://127.0.0.1:3000/api/info
 ```
 
 `/api/info` má vrátiť `"databaseConnected":true`. MongoDB chart vytvorí prihlasovacie údaje pri prvom nasadení a zachová ich pri aktualizáciách.
+
+Pri práci s verejnou pracovnou vetvou vyberte ju po klonovaní cez `git switch tasklist/aws-ingress` a až potom spustite inštaláciu.
 
 ## AWS na EC2
 
