@@ -26,8 +26,6 @@ curl -fsS http://127.0.0.1:3000/api/info
 
 `/api/info` má vrátiť `"databaseConnected":true`. MongoDB chart vytvorí prihlasovacie údaje pri prvom nasadení a zachová ich pri aktualizáciách.
 
-Pri práci s verejnou pracovnou vetvou vyberte ju po klonovaní cez `git switch tasklist/aws-ingress` a až potom spustite inštaláciu.
-
 ## AWS na EC2
 
 Potrebujete Terraform ≥ 1.5, prihlásenie do AWS, SSH kľúč a verejnú IPv4 adresu, z ktorej sa budete pripájať. Terraform vytvorí VPC, verejný subnet a jednu Ubuntu EC2 s Minikube. Predvolený región je `eu-north-1`. Zmeňte ho, ak vaše AWS konto povoľuje iný región. `terraform.tfvars` a Terraform state ukladajte mimo Gitu.

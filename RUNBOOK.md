@@ -19,7 +19,7 @@ Ak chcete obísť vonkajšiu sieť pri diagnostike, použite `kubectl -n tasklis
 
 V priamom Helm režime spustite `scripts/install.sh` s pôvodným profilom. Pri rollbacku aplikačného release zistite revíziu cez `helm history -n tasklist <release>` a vráťte ju cez `helm rollback -n tasklist <release> <rev> --wait`. Pri bežnej aktualizácii aplikácie ponechajte hodnoty a obraz MongoDB rovnaké. Zmena Mongo pod šablóny môže nahradiť pod a vymazať `emptyDir`.
 
-Flux predvolene sleduje vetvu `main`. Pri overovaní verejnej pracovnej vetvy ju vyberte napríklad cez `FLUX_GIT_BRANCH=tasklist/aws-ingress ./scripts/install-ci.sh flux`. V produkčnom postupe nechajte zdroj a zápisovú vetvu GitOps zhodné.
+Flux predvolene sleduje vetvu `main`. Zdrojová vetva Fluxu a zápisová vetva GitOps pipeline musia byť zhodné.
 
 Pre Flux vráťte príslušný Git commit pomocou `git revert`, publikujte revert a overte stav HelmRelease. Pri zmene lokálneho profilu znovu spustite `scripts/configure.sh`. Zrušenie Flux režimu začnite odstránením Kustomization `tasklist-apps` a overte vyprázdnenie HelmRelease pred ručným nasadením. Prechod medzi správcami releasov je najjednoduchší na samostatnom klastri. Ak ho robíte na existujúcom, najprv exportujte databázu a zálohujte Secret. Odinštalovanie Mongo release môže zmazať pod aj Secret.
 
