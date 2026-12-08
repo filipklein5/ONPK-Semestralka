@@ -1,4 +1,4 @@
-apiVersion: triggers.tekton.dev/v1
+apiVersion: triggers.tekton.dev/v1beta1
 kind: EventListener
 metadata:
   name: tasklist-listener
@@ -29,7 +29,7 @@ spec:
       template:
         ref: tasklist-push-template
 ---
-apiVersion: triggers.tekton.dev/v1
+apiVersion: triggers.tekton.dev/v1beta1
 kind: TriggerBinding
 metadata:
   name: tasklist-push-binding
@@ -43,7 +43,7 @@ spec:
     - name: push-url
       value: $(body.repository.ssh_url)
 ---
-apiVersion: triggers.tekton.dev/v1
+apiVersion: triggers.tekton.dev/v1beta1
 kind: TriggerTemplate
 metadata:
   name: tasklist-push-template
