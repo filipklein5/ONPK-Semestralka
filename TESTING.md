@@ -20,7 +20,7 @@ Vydanie aplikačných obrazov 1.4.0 bolo vytvorené 18. 12. 2026 zo zdrojového 
 | Helm upgrade | Secret zachová prihlasovacie údaje | PASS: po opakovanom install.sh local ostal SHA-256 serializovaných Secret data rovnaký. |
 | Tekton CI/CD | Nový tag, úspech Helm testov, verzie a digesty | PASS: PipelineRun tasklist-ci-cd-run-7777l, tag 1.4.0-ci.20261218; build, Helm deploy, všetky Helm testy, verify úspešné. |
 | GitOps a Flux | Manuálny GitOps PipelineRun, následný Flux reconcile a Helm testy | PASS: po oprave PipelineRun tasklist-gitops-run-88x4k, verzia 1.4.0-gitops.20261218.2; všetky tri HelmRelease Ready=True, TestSuccess=True, digesty nasadených obrazov zhodné s výsledkami pipeline. |
-| GitHub webhook | Skutočný tag push s HTTPS | Čaká na schválený test. Podpísaný simulovaný trigger vytvoril práve jeden PipelineRun pre platný event. Neplatný podpis, push vetvy, cudzí repozitár, odstránenie tagu a chybný tag nevytvorili žiadny. |
+| GitHub webhook | Skutočný tag push s HTTPS | PASS: GitHub doručil vytvorenie tagu v1.4.0-webhook.20261218; práve jeden PipelineRun tasklist-gitops-trigger-xvkrq, 7/7 krokov úspešných, všetky tri Flux HelmRelease Ready=True, TestSuccess=True. Negatívne udalosti nevytvorili ďalší beh. |
 | AWS z čistého stavu | Verejná URL, bez ručného SSH | PASS: nový EC2 z revízie `cba9de11374ebcec07bfba20c38536c450e0f0a2`; automatický cloud-init, verejný CRUD a 3 Helm testy Succeeded. IMDSv2 required, root EBS encrypted, zhodné Project a Environment tagy. |
 | Odstránenie AWS | Prázdny stav izolovaného testu | PASS: 13 zdrojov odstránených; stav prázdny, EC2 terminated, príslušné VPC a EBS nenájdené. |
 
@@ -76,6 +76,35 @@ Pri opakovanom builde sa počas súbehu Tekton, Flux a Triggers dočasne preruš
 
 GitOps test použil dočasnú vetvu. Referenčné multiarch obrazy v main zostali na 1.4.0.
 
-Lokálny EventListener bol testovaný cez port-forward a HMAC podpis. HTTP 202 môže znamenať aj odfiltrovaný event; rozhodujúci bol počet vytvorených PipelineRun. Správne podpísaný syntetický event vytvoril práve jeden beh, ktorý následne očakávane zlyhal pri clone neexistujúceho testovacieho tagu. Neplatný podpis, bežný push, cudzí repozitár, odstránenie tagu aj nepodporované tagy vrátane v01.2.3 a v1.2.3-.. vytvorili nula behov. Skutočné HTTPS doručenie z GitHubu zatiaľ nebolo vykonané; postup je v [RUNBOOK.md](RUNBOOK.md).
+Lokálny EventListener bol testovaný cez port-forward a HMAC podpis. HTTP 202 môže znamenať aj odfiltrovaný event; rozhodujúci bol počet vytvorených PipelineRun. Správne podpísaný syntetický event vytvoril práve jeden beh, ktorý následne očakávane zlyhal pri clone neexistujúceho testovacieho tagu. Neplatný podpis, bežný push, cudzí repozitár, odstránenie tagu aj nepodporované tagy vrátane v01.2.3 a v1.2.3-.. vytvorili nula behov. Nasledujúca sekcia dokumentuje aj skutočné HTTPS doručenie z GitHubu.
 
 Po overení boli odstránené izolované AWS zdroje, dočasný Minikube profil, dočasná GitOps vetva a zápisový deploy key. Lokálne testovacie kontajnery, meracie obrazy a buildery boli odstránené. Publikované testovacie Docker Hub tagy slúžia ako dôkaz vykonaných buildov.
+
+
+## Skutočný GitHub webhook cez HTTPS
+
+18. 12. 2026 bol vykonaný schválený test na samostatnom Minikube v1.34.3 (arm64, 4 CPU, 5500 MiB) s dočasným Cloudflare HTTPS tunelom na port-forward EventListenera a HMAC Secretom. Flux sledoval dočasnú vetvu `onpk-webhook-verification-20261218`; TriggerTemplate smeroval GitOps zápis do tejto vetvy.
+
+| GitHub udalosť | Delivery GUID | HTTP stav | Nové PipelineRun |
+|---|---|---:|---:|
+| Push do vetvy | `69d4c486-fb32-11f1-8f4d-14eb56d7a31d` | 202 | 0 |
+| Vytvorenie tagu | `70a9d0ee-fb32-11f1-9949-4ace7f93e972` | 202 | 1 |
+| Spätný GitOps commit | `a9bc8e44-fb32-11f1-8f9a-6c04ef84f45a` | 202 | 0 |
+| Odstránenie tagu | `e86f0a90-fb32-11f1-8619-6369c5c27471` | 202 | 0 |
+| Neplatný HMAC podpis cez HTTPS | manuálny negatívny test | 202 | 0 |
+
+| Výsledok | Hodnota |
+|---|---|
+| PipelineRun | `tasklist-gitops-trigger-xvkrq` |
+| Zdrojový SHA | `56459a03849860c7aa1d15507ab10a70910121d3` |
+| Git tag | `v1.4.0-webhook.20261218` |
+| Backend digest | `sha256:17752a1000aa297d08dd01170d9df29d43e5c34d00767b682d908b1c3f1f0396` |
+| Frontend digest | `sha256:4a74f1732cd668f8aa1f4641b79834683f0faa40ba01a688334c04a348f3562c` |
+| GitOps commit a Flux source revision | `ebb92964560ef40ca9c8e356e197d6b63cd9f8c5` |
+| Výsledok pipeline | Succeeded=True, všetkých 7 krokov úspešných (22:32:08 UTC) |
+| Aplikácia | Web aj API `1.4.0-webhook.20261218`, databaseConnected=true; čítanie z DB úspešné. |
+| Flux | Všetky tri HelmRelease Ready=True a TestSuccess=True; oba nasadené digesty sa zhodujú s výsledkami pipeline. |
+
+Celkový počet PipelineRun po odstránení tagu bol 1. GitHub doručil aj spätný commit pipeline, ktorý nevytvoril nový beh.
+
+Po teste boli odstránené dočasný GitHub webhook, HTTPS tunel a port-forward, Git tag, GitOps vetva, deploy key, Minikube a lokálne prihlasovacie údaje. Publikované testovacie Docker Hub obrazy zostali dohľadateľné podľa uvedených digestov.
