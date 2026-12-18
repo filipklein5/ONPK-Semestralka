@@ -9,7 +9,7 @@ if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ || ! $REPOSITORY =~ 
   echo "Usage: $0 vX.Y.Z [owner/repository]" >&2
   exit 2
 fi
-BODY="$(printf '{"ref":"refs/tags/%s","repository":{"clone_url":"https://github.com/%s.git","ssh_url":"git@github.com:%s.git"}}' "$TAG" "$REPOSITORY" "$REPOSITORY")"
+BODY="$(printf '{"ref":"refs/tags/%s","created":true,"deleted":false,"repository":{"full_name":"%s","clone_url":"https://github.com/%s.git","ssh_url":"git@github.com:%s.git"}}' "$TAG" "$REPOSITORY" "$REPOSITORY" "$REPOSITORY")"
 SIG="$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$TOKEN" | sed 's/^.* //')"
 curl -sS -i http://127.0.0.1:8090 \
   -H 'Content-Type: application/json' \

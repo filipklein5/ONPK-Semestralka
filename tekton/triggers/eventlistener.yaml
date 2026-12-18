@@ -18,12 +18,12 @@ spec:
                 secretKey: secretToken
             - name: eventTypes
               value: ["push"]
-        # prepusti iba push release tagu v*
+        # Accept only new release tags in the canonical repository.
         - ref:
             name: cel
           params:
             - name: filter
-              value: "body.ref.startsWith('refs/tags/v')"
+              value: "body.repository.full_name == 'filipklein5/ONPK-Semestralka' && body.created == true && body.deleted == false && body.ref.matches('^refs/tags/v[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$')"
       bindings:
         - ref: tasklist-push-binding
       template:

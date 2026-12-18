@@ -1,0 +1,38 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: tasklist-check-image-tags
+  namespace: tasklist
+spec:
+  params:
+    - name: dockerhub-user
+      type: string
+    - name: version
+      type: string
+  steps:
+    - name: check
+      image: curlimages/curl:8.10.1
+      env:
+        - name: OWNER
+          value: $(params.dockerhub-user)
+        - name: VERSION
+          value: $(params.version)
+      script: |
+        #!/bin/sh
+        set -eu
+        printf '%s\n' "$OWNER" | grep -Eq '^[a-z0-9]+$'
+        printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$'
+        for component in backend frontend; do
+          repository="https://hub.docker.com/v2/namespaces/$OWNER/repositories/tasklist-$component"
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$repository")
+          if [ "$status" != 200 ]; then
+            echo "Cannot confirm repository availability: $component (HTTP $status)" >&2
+            exit 1
+          fi
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$repository/tags/$VERSION")
+          if [ "$status" != 404 ]; then
+            echo "Tag $VERSION in $component exists or registry response is ambiguous (HTTP $status)" >&2
+            exit 1
+          fi
+          echo "Tag $VERSION is available in $component"
+        done

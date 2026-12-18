@@ -23,7 +23,7 @@ case "$mode" in
     catalog=https://raw.githubusercontent.com/tektoncd/catalog/112374ce1262b133a77300bd8133445722605e04/task
     kubectl apply -n tasklist -f "$catalog/git-clone/0.9/git-clone.yaml" -f "$catalog/buildah/0.9/buildah.yaml"
     kubectl apply -f "$root/tekton/00-rbac.yaml" \
-      -f "$root/tekton/10-pipeline-cicd.yaml" -f "$root/tekton/20-pipeline-gitops.yaml"
+      -f "$root/tekton/05-check-image-tags.yaml" -f "$root/tekton/10-pipeline-cicd.yaml" -f "$root/tekton/20-pipeline-gitops.yaml"
 
     if [[ "$mode" == triggers ]]; then
       kubectl apply --server-side -f "$upstream/triggers/previous/v0.34.0/release.yaml"

@@ -6,6 +6,8 @@ metadata:
 spec:
   interval: 1m
   timeout: 5m
+  test:
+    enable: true
   upgrade:
     strategy:
       name: RetryOnFailure

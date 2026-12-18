@@ -41,6 +41,15 @@ spec:
     - name: git-credentials
     - name: dockerconfig
     - name: deploy-config
+  results:
+    - name: commit
+      value: $(tasks.fetch-source.results.commit)
+    - name: version
+      value: $(tasks.resolve-version.results.version)
+    - name: backend-digest
+      value: $(tasks.build-backend.results.IMAGE_DIGEST)
+    - name: frontend-digest
+      value: $(tasks.build-frontend.results.IMAGE_DIGEST)
   tasks:
     - name: fetch-source
       taskRef:
@@ -93,7 +102,17 @@ spec:
               echo "Verzia: $V"
               printf '%s' "$V" > $(results.version.path)
 
+    - name: check-image-tags
+      taskRef:
+        name: tasklist-check-image-tags
+      params:
+        - name: dockerhub-user
+          value: $(params.dockerhub-user)
+        - name: version
+          value: $(tasks.resolve-version.results.version)
+
     - name: build-backend
+      runAfter: ["check-image-tags"]
       taskRef:
         name: buildah
       params:
@@ -115,6 +134,7 @@ spec:
           workspace: dockerconfig
 
     - name: build-frontend
+      runAfter: ["check-image-tags"]
       taskRef:
         name: buildah
       params:
@@ -138,6 +158,10 @@ spec:
     - name: update-manifests
       runAfter: [ "build-backend", "build-frontend" ]
       params:
+        - name: backend-digest
+          value: $(tasks.build-backend.results.IMAGE_DIGEST)
+        - name: frontend-digest
+          value: $(tasks.build-frontend.results.IMAGE_DIGEST)
         - name: version
           value: $(tasks.resolve-version.results.version)
         - name: push-url
@@ -152,6 +176,8 @@ spec:
           value: $(params.git-user-email)
       taskSpec:
         params:
+          - name: backend-digest
+          - name: frontend-digest
           - name: version
           - name: push-url
           - name: dockerhub-user
@@ -180,13 +206,20 @@ spec:
               runAsUser: 0
             env:
               - { name: VERSION, value: "$(params.version)" }
+              - { name: BACKEND_DIGEST, value: "$(params.backend-digest)" }
+              - { name: FRONTEND_DIGEST, value: "$(params.frontend-digest)" }
               - { name: DOCKERHUB_USER, value: "$(params.dockerhub-user)" }
             script: |
               #!/bin/sh
               set -eu
               for component in backend frontend; do
+                if [ "$component" = backend ]; then
+                  export IMAGE_DIGEST="$BACKEND_DIGEST"
+                else
+                  export IMAGE_DIGEST="$FRONTEND_DIGEST"
+                fi
                 export IMAGE_REPOSITORY="docker.io/$DOCKERHUB_USER/tasklist-$component"
-                yq -i '.spec.values.image = {"repository": strenv(IMAGE_REPOSITORY), "tag": strenv(VERSION), "digest": ""}' \
+                yq -i '.spec.values.image = {"repository": strenv(IMAGE_REPOSITORY), "tag": strenv(VERSION), "digest": strenv(IMAGE_DIGEST)}' \
                   "flux/apps/tasklist-$component.yaml"
               done
           - name: push
@@ -244,10 +277,10 @@ spec:
               URL="http://tasklist-frontend:$(cat "$DEPLOY_CONFIG/frontend-port")"
               # Flux kontroluje git raz za minutu, rollout trva dalsie sekundy
               for i in $(seq 1 60); do
-                WEB="$(curl -fsS "$URL/version" || true)"
-                API="$(curl -fsS "$URL/api/info" || true)"
+                WEB="$(curl -fsS --max-time 10 "$URL/version" || true)"
+                API="$(curl -fsS --max-time 10 "$URL/api/info" || true)"
                 echo "pokus $i  web=$WEB  api=$API"
-                if echo "$WEB" | grep -Fq "\"version\":\"$V\"" && echo "$API" | grep -Fq "\"version\":\"$V\"" && echo "$API" | grep -Fq '"databaseConnected":true'; then
+                if echo "$WEB" | grep -Fq "\"version\":\"$V\"" && echo "$API" | grep -Fq "\"version\":\"$V\"" && echo "$API" | grep -Fq '"databaseConnected":true' && curl -fsS --max-time 10 "$URL/api/todos" -o /dev/null; then
                   echo "OK: Flux nasadil verziu $V"
                   exit 0
                 fi

@@ -33,6 +33,15 @@ spec:
     - name: shared-data
     - name: deploy-config
     - name: dockerconfig
+  results:
+    - name: commit
+      value: $(tasks.fetch-source.results.commit)
+    - name: version
+      value: $(tasks.resolve-version.results.version)
+    - name: backend-digest
+      value: $(tasks.build-backend.results.IMAGE_DIGEST)
+    - name: frontend-digest
+      value: $(tasks.build-frontend.results.IMAGE_DIGEST)
   tasks:
     - name: fetch-source
       taskRef:
@@ -86,7 +95,17 @@ spec:
               echo "Verzia: $V"
               printf '%s' "$V" > $(results.version.path)
 
+    - name: check-image-tags
+      taskRef:
+        name: tasklist-check-image-tags
+      params:
+        - name: dockerhub-user
+          value: $(params.dockerhub-user)
+        - name: version
+          value: $(tasks.resolve-version.results.version)
+
     - name: build-backend
+      runAfter: ["check-image-tags"]
       taskRef:
         name: buildah
       params:
@@ -108,6 +127,7 @@ spec:
           workspace: dockerconfig
 
     - name: build-frontend
+      runAfter: ["check-image-tags"]
       taskRef:
         name: buildah
       params:
@@ -131,12 +151,18 @@ spec:
     - name: deploy
       runAfter: [ "build-backend", "build-frontend" ]
       params:
+        - name: backend-digest
+          value: $(tasks.build-backend.results.IMAGE_DIGEST)
+        - name: frontend-digest
+          value: $(tasks.build-frontend.results.IMAGE_DIGEST)
         - name: version
           value: $(tasks.resolve-version.results.version)
         - name: dockerhub-user
           value: $(params.dockerhub-user)
       taskSpec:
         params:
+          - name: backend-digest
+          - name: frontend-digest
           - name: version
           - name: dockerhub-user
         workspaces:
@@ -147,13 +173,20 @@ spec:
             image: docker.io/alpine/helm:3.19.0@sha256:aef9b56f64e866207d9591d0abd8f6d767b36aadd12edf68f8a719716d9d29c9
             env:
               - { name: VERSION, value: "$(params.version)" }
+              - { name: BACKEND_DIGEST, value: "$(params.backend-digest)" }
+              - { name: FRONTEND_DIGEST, value: "$(params.frontend-digest)" }
               - { name: DOCKERHUB_USER, value: "$(params.dockerhub-user)" }
               - { name: SOURCE, value: "$(workspaces.source.path)" }
               - { name: DEPLOY_CONFIG, value: "$(workspaces.deploy-config.path)" }
             script: |
               #!/bin/sh
               set -eu
-              "$SOURCE/scripts/deploy.sh" "$DEPLOY_CONFIG" "docker.io/$DOCKERHUB_USER" "$VERSION"
+              "$SOURCE/scripts/deploy.sh" "$DEPLOY_CONFIG" "docker.io/$DOCKERHUB_USER" "$VERSION" "$BACKEND_DIGEST" "$FRONTEND_DIGEST"
+              for component in mongodb backend frontend; do
+                helm test "tasklist-$component" -n tasklist --timeout 3m
+              done
+              helm get manifest tasklist-backend -n tasklist | grep -Fq "docker.io/$DOCKERHUB_USER/tasklist-backend:$VERSION@$BACKEND_DIGEST"
+              helm get manifest tasklist-frontend -n tasklist | grep -Fq "docker.io/$DOCKERHUB_USER/tasklist-frontend:$VERSION@$FRONTEND_DIGEST"
       workspaces:
         - name: source
           workspace: shared-data
@@ -182,10 +215,10 @@ spec:
               V="$VERSION"
               URL="http://tasklist-frontend:$(cat "$DEPLOY_CONFIG/frontend-port")"
               for i in $(seq 1 30); do
-                WEB="$(curl -fsS "$URL/version" || true)"
-                API="$(curl -fsS "$URL/api/info" || true)"
+                WEB="$(curl -fsS --max-time 10 "$URL/version" || true)"
+                API="$(curl -fsS --max-time 10 "$URL/api/info" || true)"
                 echo "pokus $i  web=$WEB  api=$API"
-                if echo "$WEB" | grep -Fq "\"version\":\"$V\"" && echo "$API" | grep -Fq "\"version\":\"$V\"" && echo "$API" | grep -Fq '"databaseConnected":true'; then
+                if echo "$WEB" | grep -Fq "\"version\":\"$V\"" && echo "$API" | grep -Fq "\"version\":\"$V\"" && echo "$API" | grep -Fq '"databaseConnected":true' && curl -fsS --max-time 10 "$URL/api/todos" -o /dev/null; then
                   echo "OK: frontend aj backend bezia vo verzii $V"
                   exit 0
                 fi
