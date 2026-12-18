@@ -28,7 +28,7 @@ spec:
       default: https://registry.npmjs.org
     - name: buildah-image
       type: string
-      default: quay.io/buildah/stable:v1@sha256:b4233607ac1fc8c8c2d4eafec0fa89ccd688e93f4009aa3a0e0b4da9047b58a1
+      default: quay.io/buildah/stable:v1.46.1-immutable@sha256:12132e724a8a5c7e6970c3fced03f3db6c8077d9afa08803df274df4cf3de846
   workspaces:
     - name: shared-data
     - name: deploy-config
