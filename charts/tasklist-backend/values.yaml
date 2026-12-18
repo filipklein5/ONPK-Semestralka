@@ -29,6 +29,13 @@ resources:
     cpu: 500m
     memory: 256Mi
 
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: http
+  periodSeconds: 5
+  failureThreshold: 24
+
 livenessProbe:
   httpGet:
     path: /healthz

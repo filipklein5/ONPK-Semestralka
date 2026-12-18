@@ -22,6 +22,12 @@ resources:
     cpu: 500m
     memory: 1Gi
 
+startupProbe:
+  tcpSocket:
+    port: mongodb
+  periodSeconds: 5
+  failureThreshold: 36
+
 livenessProbe:
   tcpSocket:
     port: mongodb
@@ -29,7 +35,11 @@ livenessProbe:
   periodSeconds: 10
 
 readinessProbe:
-  tcpSocket:
-    port: mongodb
+  exec:
+    command:
+      - sh
+      - -ec
+      - 'mongosh --quiet --host "$(hostname -i)" --eval "quit(db.adminCommand({ping: 1}).ok === 1 ? 0 : 1)" >/dev/null 2>&1'
   initialDelaySeconds: 10
-  periodSeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5

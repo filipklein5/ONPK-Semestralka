@@ -14,6 +14,7 @@ const INSTANCE = process.env.INSTANCE_NAME || os.hostname();
 const app = express();
 app.use(express.json());
 
+let mongoClient = null;
 let todos = null; // set once the database connection succeeds
 
 // Connect in the background and keep retrying. The API starts either way,
@@ -24,11 +25,12 @@ async function connectToMongo() {
       const client = await MongoClient.connect(MONGO_URL, {
         serverSelectionTimeoutMS: 3000,
       });
+      mongoClient = client;
       todos = client.db(MONGO_DB).collection('todos');
       console.log(`connected to mongodb, database "${MONGO_DB}"`);
       return;
     } catch (err) {
-      console.warn(`mongodb not reachable: ${err.message}`);
+      console.warn("mongodb not reachable");
       await new Promise((r) => setTimeout(r, 3000));
     }
   }
@@ -44,11 +46,20 @@ function requireDb(res) {
 
 // --- info, no database needed --------------------------------------------
 
-app.get('/api/info', (req, res) => {
+app.get('/api/info', async (req, res) => {
+  let databaseConnected = false;
+  if (mongoClient) {
+    try {
+      await mongoClient.db(MONGO_DB).command({ ping: 1 });
+      databaseConnected = true;
+    } catch {
+      // Keep the process available while the driver reconnects.
+    }
+  }
   res.json({
     version: APP_VERSION,
     instance: INSTANCE,
-    databaseConnected: todos !== null,
+    databaseConnected,
   });
 });
 
@@ -56,15 +67,22 @@ app.get('/healthz', (req, res) => {
   res.json({ status: 'ok', instance: INSTANCE });
 });
 
+// Express 4 does not route rejected promises to its error handler automatically.
+function asyncRoute(handler) {
+  return (req, res, next) => {
+    handler(req, res).catch(next);
+  };
+}
+
 // --- todos ----------------------------------------------------------------
 
-app.get('/api/todos', async (req, res) => {
+app.get('/api/todos', asyncRoute(async (req, res) => {
   if (!requireDb(res)) return;
   const list = await todos.find().sort({ createdAt: -1 }).limit(100).toArray();
   res.json(list);
-});
+}));
 
-app.post('/api/todos', async (req, res) => {
+app.post('/api/todos', asyncRoute(async (req, res) => {
   if (!requireDb(res)) return;
 
   const title = (req.body.title || '').trim();
@@ -80,9 +98,9 @@ app.post('/api/todos', async (req, res) => {
   const result = await todos.insertOne(todo);
   console.log(`created todo ${result.insertedId}`);
   res.status(201).json({ ...todo, _id: result.insertedId });
-});
+}));
 
-app.patch('/api/todos/:id', async (req, res) => {
+app.patch('/api/todos/:id', asyncRoute(async (req, res) => {
   if (!requireDb(res)) return;
   if (!ObjectId.isValid(req.params.id)) {
     return res.status(400).json({ error: 'Invalid id' });
@@ -96,9 +114,9 @@ app.patch('/api/todos/:id', async (req, res) => {
 
   if (!result) return res.status(404).json({ error: 'Not found' });
   res.json(result);
-});
+}));
 
-app.delete('/api/todos/:id', async (req, res) => {
+app.delete('/api/todos/:id', asyncRoute(async (req, res) => {
   if (!requireDb(res)) return;
   if (!ObjectId.isValid(req.params.id)) {
     return res.status(400).json({ error: 'Invalid id' });
@@ -107,6 +125,16 @@ app.delete('/api/todos/:id', async (req, res) => {
   const result = await todos.deleteOne({ _id: new ObjectId(req.params.id) });
   if (result.deletedCount === 0) return res.status(404).json({ error: 'Not found' });
   res.status(204).end();
+}));
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error.name?.startsWith("Mongo")) {
+    console.warn("mongodb operation failed");
+    return res.status(503).json({ error: "Database unavailable" });
+  }
+  console.error("API request failed");
+  return res.status(500).json({ error: "Internal server error" });
 });
 
 // --- start ----------------------------------------------------------------

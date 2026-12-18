@@ -47,6 +47,8 @@ spec:
                 secretKeyRef:
                   name: {{ if .Values.mongo.url }}{{ .Chart.Name }}{{ else }}{{ .Values.mongo.existingSecret }}{{ end }}
                   key: MONGO_URL
+          startupProbe:
+            {{- toYaml .Values.startupProbe | nindent 12 }}
           livenessProbe:
             {{- toYaml .Values.livenessProbe | nindent 12 }}
           readinessProbe:
