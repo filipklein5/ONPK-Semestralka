@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-mode=${1:?Usage: verify-deployment.sh {cluster|public} URL}
+mode=${1:?Usage: verify-deployment.sh cluster-or-public URL}
 url=${2:?Application URL required}
 case "$mode" in
   cluster)
