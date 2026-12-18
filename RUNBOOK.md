@@ -36,7 +36,7 @@ helm test tasklist-backend -n tasklist --timeout 3m &&
 helm test tasklist-frontend -n tasklist --timeout 3m
 ```
 
-Úspešný výsledok je `Succeeded` a návratový kód 0. MongoDB overí `ping` a autentifikáciu z existujúceho Secretu, backend zdravie, verziu a čítanie z databázy cez `/api/todos`, frontend verziu a odpoveď backendu cez `/api/info`. Testy používajú interné služby v oboch profiloch a nemenia aplikačné dáta. Flux má zapnuté `spec.test.enable`; Tekton CI/CD vykoná tri testy automaticky po nasadení a následne overí verzie a čítanie z DB.
+Úspešný výsledok je `Succeeded` a návratový kód 0. MongoDB overí `ping` a autentifikáciu z existujúceho Secretu, backend zdravie, verziu a čítanie z databázy cez `/api/todos`, frontend verziu a odpoveď backendu cez `/api/info`. Testy používajú interné služby v oboch profiloch a nemenia aplikačné dáta. Flux má zapnuté `spec.test.enable`; Tekton CI/CD vykoná tri testy automaticky po nasadení a následne overí verzie a čítanie z DB. V GitOps režime pipeline počká aj na Ready a TestSuccess aktuálnej generácie všetkých HelmRelease. Pri zlyhaní kontrolujte pod testu aj podmienky HelmRelease.
 
 Helm odstráni úspešný testovací pod. Neúspešný pod zostane pre diagnostiku a pri ďalšom spustení ho Helm nahradí.
 
@@ -104,6 +104,8 @@ kubectl -n tasklist create secret generic dockerhub-credentials \
 kubectl create -f tekton/11-pipelinerun-cicd.yaml
 tkn pipelinerun logs -n tasklist --last -f
 ```
+
+Pri spoločnom behu Tekton, Flux a Triggers potrebuje Minikube dostatok pamäte (pri overení sme použili 5500 MiB). Na predvolenej 4 GB EC2 používajte priamy deploy, buildy vykonávajte v samostatnom väčšom klastri.
 
 Ak sieť klastra blokuje verejný npm register, nastavte parameter `npm-registry` v PipelineRun na dôveryhodný mirror.
 
