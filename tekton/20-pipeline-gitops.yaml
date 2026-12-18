@@ -257,10 +257,19 @@ spec:
     - name: verify
       runAfter: [ "update-manifests" ]
       params:
+        - name: backend-digest
+          value: $(tasks.build-backend.results.IMAGE_DIGEST)
+        - name: frontend-digest
+          value: $(tasks.build-frontend.results.IMAGE_DIGEST)
+        - name: dockerhub-user
+          value: $(params.dockerhub-user)
         - name: version
           value: $(tasks.resolve-version.results.version)
       taskSpec:
         params:
+          - name: backend-digest
+          - name: frontend-digest
+          - name: dockerhub-user
           - name: version
         workspaces:
           - name: deploy-config
@@ -288,6 +297,86 @@ spec:
               done
               echo "CHYBA: Flux do 5 minut nenasadil verziu $V"
               exit 1
+          - name: verify-flux-tests
+            image: node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
+            env:
+              - { name: VERSION, value: "$(params.version)" }
+              - { name: DOCKERHUB_USER, value: "$(params.dockerhub-user)" }
+              - { name: BACKEND_DIGEST, value: "$(params.backend-digest)" }
+              - { name: FRONTEND_DIGEST, value: "$(params.frontend-digest)" }
+            script: |
+              #!/usr/local/bin/node
+              const https = require("node:https");
+              const fs = require("node:fs");
+              const { setTimeout: delay } = require("node:timers/promises");
+              const serviceAccount = "/var/run/secrets/kubernetes.io/serviceaccount";
+              const token = fs.readFileSync(serviceAccount + "/token", "utf8").trim();
+              const ca = fs.readFileSync(serviceAccount + "/ca.crt");
+              const namespace = fs.readFileSync(serviceAccount + "/namespace", "utf8").trim();
+              const { VERSION, DOCKERHUB_USER, BACKEND_DIGEST, FRONTEND_DIGEST } = process.env;
+
+              function readRelease(component) {
+                return new Promise((resolve, reject) => {
+                  const request = https.get({
+                    hostname: "kubernetes.default.svc",
+                    path: "/apis/helm.toolkit.fluxcd.io/v2/namespaces/" +
+                      namespace + "/helmreleases/tasklist-" + component,
+                    ca,
+                    headers: { Authorization: "Bearer " + token },
+                    timeout: 5000
+                  }, response => {
+                    let body = "";
+                    response.setEncoding("utf8");
+                    response.on("data", chunk => { body += chunk; });
+                    response.on("end", () => {
+                      if (response.statusCode !== 200) {
+                        reject(new Error("Kubernetes API HTTP " + response.statusCode));
+                        return;
+                      }
+                      try { resolve(JSON.parse(body)); }
+                      catch { reject(new Error("Invalid Kubernetes API response")); }
+                    });
+                  });
+                  request.on("timeout", () => request.destroy(new Error("API timeout")));
+                  request.on("error", reject);
+                });
+              }
+
+              async function run() {
+                const expected = { backend: BACKEND_DIGEST, frontend: FRONTEND_DIGEST };
+                for (let attempt = 1; attempt <= 40; attempt++) {
+                  const releases = await Promise.all(
+                    ["mongodb", "backend", "frontend"].map(async component => {
+                      const release = await readRelease(component);
+                      const generation = release.metadata.generation;
+                      const conditions = release.status?.conditions || [];
+                      const current = type => conditions.find(condition =>
+                        condition.type === type && condition.observedGeneration === generation);
+                      const image = release.spec.values?.image;
+                      if (component !== "mongodb" &&
+                          (image?.tag !== VERSION || image?.digest !== expected[component] ||
+                           image?.repository !== "docker.io/" + DOCKERHUB_USER + "/tasklist-" + component)) {
+                        return false;
+                      }
+                      if (current("Stalled")?.status === "True") {
+                        throw new Error(component + ": Flux reconciliation stalled");
+                      }
+                      return current("Ready")?.status === "True" &&
+                        current("TestSuccess")?.status === "True";
+                    })
+                  );
+                  if (releases.every(Boolean)) {
+                    console.log("OK: Flux releases ready and all Helm tests passed");
+                    return;
+                  }
+                  await delay(5000);
+                }
+                throw new Error("Timeout waiting for Flux Helm tests");
+              }
+              run().catch(error => {
+                console.error(error.message);
+                process.exitCode = 1;
+              });
       workspaces:
         - name: deploy-config
           workspace: deploy-config
