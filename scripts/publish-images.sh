@@ -5,7 +5,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 ref=${1:?Usage: publish-images.sh <git-ref> <new-semver> <dockerhub-user>}
 tag=${2:?Missing release tag}
 registry_user=${3:?Missing Docker Hub username}
-if [[ ! $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ || ! $registry_user =~ ^[a-z0-9]+$ ]]; then
+if [[ ! $tag =~ ^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ || ! $registry_user =~ ^[a-z0-9]+$ ]]; then
   echo "Expected a new SemVer tag and Docker Hub username." >&2
   exit 2
 fi

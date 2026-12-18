@@ -90,7 +90,7 @@ spec:
                   *)                 V="0.0.0-$(printf '%s' "$SHA" | cut -c1-7)" ;;
                 esac
               fi
-              echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
+              echo "$V" | grep -Eq '^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$' \
                 || { echo "Neplatna semver verzia: $V"; exit 1; }
               echo "Verzia: $V"
               printf '%s' "$V" > $(results.version.path)
