@@ -34,7 +34,7 @@ Na AWS pripraví EC2 s Minikube Terraform. Security Group povoľuje prístup na 
 
 ## Rýchly štart v Minikube
 
-Potrebujete Git, Docker, Minikube, kubectl a Helm 3.19 alebo kompatibilný Helm 4. Inštalácia používa verejné obrazy verzie `1.3.0` pre `linux/amd64` aj `linux/arm64`.
+Potrebujete Git, Docker, Minikube, kubectl a Helm 3.19 alebo kompatibilný Helm 4. Inštalácia používa verejné obrazy verzie `1.4.0` pre `linux/amd64` aj `linux/arm64`.
 
 ```bash
 git clone https://github.com/filipklein5/ONPK-Semestralka.git
@@ -58,49 +58,39 @@ curl -fsS http://127.0.0.1:3000/api/info
 
 ## AWS na EC2
 
-Potrebujete Terraform ≥ 1.5, prihlásenie do AWS, SSH kľúč a verejnú IPv4 adresu, z ktorej sa budete pripájať. Terraform vytvorí VPC, verejný subnet a jednu Ubuntu EC2 s Minikube. Predvolený región je `eu-north-1`. Zmeňte ho, ak vaše AWS konto povoľuje iný región. `terraform.tfvars` a Terraform state ukladajte mimo Gitu.
+Potrebujete Terraform ≥ 1.5, Git, Python 3, prihlásenie do AWS, verejný SSH kľúč a verejnú IPv4 adresu, z ktorej sa budete pripájať. Terraform vytvorí VPC, verejnú podsieť a jednu Ubuntu EC2 s Minikube. Predvolený región je `eu-north-1` (Štokholm), pretože školský AWS účet pri pôvodnom overení nepovoľoval vytvorenie zdrojov v `eu-central-1` (Frankfurt). Ak máte oprávnenie na Frankfurt, nastavte `region = "eu-central-1"`.
 
-```hcl
-# terraform/terraform.tfvars
-my_ip           = "203.0.113.10" # nahraďte svojou verejnou IPv4
-public_key_path = "~/.ssh/id_ed25519.pub"
-# region        = "eu-central-1"
-# node_port     = 30080
-# name_prefix   = "onpk-demo" # pri ďalšom nasadení v rovnakom AWS účte
-```
-
-Na svojom počítači spustite tento postup. Pred aplikovaním skontrolujte výstup plánu.
+Pripravte lokálne vstupy podľa vzoru.
 
 ```bash
-export TASKLIST_REF="$(git rev-parse HEAD)"
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars
+```
+
+V `terraform/terraform.tfvars` nahraďte ukážkovú IPv4 adresu vlastnou a overte cestu k verejnému SSH kľúču. Tieto vstupy a Terraform state uchovávajte lokálne. Prístup na SSH aj aplikačný port je obmedzený na túto adresu s maskou /32.
+
+Z verejného checkoutu spustite:
+
+```bash
+./scripts/deploy-aws.sh
+```
+
+Skript použije aktuálny publikovaný commit, spustí Terraform, počká na aplikáciu a preverí verejnú URL vrátane čítania a dočasného CRUD testu. Uvedie výsledok a URL, ak všetky kontroly prejdú. Pri prvom štarte EC2 cloud-init automaticky pripraví Minikube, stiahne presnú revíziu, nainštaluje TaskList a preverí nasadenie v klastri. SSH slúži na diagnostiku. Koreňový EBS je šifrovaný a EC2 vyžaduje IMDSv2.
+
+Samostatne možno použiť:
+
+```bash
+export TF_VAR_git_revision="$(git rev-parse HEAD)"
 terraform -chdir=terraform init
 terraform -chdir=terraform plan -out=tasklist.tfplan
 terraform -chdir=terraform apply tasklist.tfplan
-terraform -chdir=terraform output -raw app_url
-export TASKLIST_IP="$(terraform -chdir=terraform output -raw public_ip)"
-export TASKLIST_PORT="$(terraform -chdir=terraform output -raw ingress_node_port)"
-
-ssh "ubuntu@$TASKLIST_IP" bash -s -- "$TASKLIST_REF" "$TASKLIST_PORT" <<'REMOTE'
-set -eu
-cloud-init status --wait
-test -f ~/READY
-if [ ! -d ~/ONPK-Semestralka/.git ]; then
-  git clone https://github.com/filipklein5/ONPK-Semestralka.git ~/ONPK-Semestralka
-fi
-cd ~/ONPK-Semestralka
-git fetch origin
-git switch --detach "$1"
-./scripts/install.sh aws "$2"
-REMOTE
+./scripts/verify-deployment.sh public "$(terraform -chdir=terraform output -raw app_url)"
 ```
 
-Commit použitý na EC2 musí byť dostupný vo verejnom repozitári. URL z Terraformu smeruje na Traefik cez publikovaný NodePort. Traefik vyberá frontend Service podľa Ingressu. Prístup cez HTTP funguje z IP povolenej v Security Group. Backend a databáza majú interné služby.
+Terraform apply potvrdzuje vytvorenie infraštruktúry. Cloud-init môže ešte pracovať. Pri zlyhaní kontroly postupujte podľa [runbooku](RUNBOOK.md). Ak chcete vytvoriť iba infraštruktúru, použite `-var deploy_application=false` pri samostatnom Terraform postupe.
 
-```bash
-APP_URL="$(terraform -chdir=terraform output -raw app_url)"
-curl -fsS "$APP_URL/version"
-curl -fsS "$APP_URL/api/info"
-```
+URL z Terraformu smeruje na Traefik cez publikovaný NodePort. Traefik vyberá internú frontend Service typu ClusterIP podľa Ingressu. Backend a databáza majú interné služby. HTTP demonštrácia je určená pre testovacie dáta. Dve repliky na jednej EC2 umožňujú rozdelenie požiadaviek, pri výpadku EC2 vypadne celá aplikácia. MongoDB používa predpísané `emptyDir` a pri nahradení Mongo podu sa jeho dáta stratia.
+
+Zmena `user_data` alebo revízie môže nahradiť EC2. Na bežné aktualizácie používajte vybraný režim CD a pred nahradením hostiteľa exportujte dáta.
 
 ## Nastavenia, aktualizácia a CI/CD
 
@@ -119,6 +109,18 @@ Nasadenie môže spravovať buď priamy Helm vrátane Tekton CI/CD, alebo Flux. 
 | Tekton GitOps | Na klastri s Fluxom nastavte aj zápisový SSH kľúč. Pripravte `tekton/21-pipelinerun-gitops.yaml` pre svoj repozitár a spustite ho cez `kubectl create`. `scripts/install-ci.sh triggers` nainštaluje aj voliteľné Triggers. |
 
 Na EC2 s predvolenými 4 GB používajte priame nasadenie alebo Flux bez buildov. Pre Tekton buildy zvoľte klaster s väčšou pamäťou. Podrobnosti o aktuálnych obrazoch, publikovaní, migrácii, logoch, rollbacku a obnove sú v [runbooku](RUNBOOK.md).
+
+## Kontroly a rozsah projektu
+
+Tri kontajnerové komponenty a Helm charty, Terraform infraštruktúra, verejný deploy, automatické Secrety, Ingress, Helm testy, Tekton CI/CD a Flux GitOps tvoria základ riešenia. Docker Hub obsahuje aplikačné obrazy [frontend](https://hub.docker.com/r/filipklein5/tasklist-frontend) a [backend](https://hub.docker.com/r/filipklein5/tasklist-backend). MongoDB používa oficiálny obraz.
+
+```bash
+./scripts/test-helm-validation.sh
+# Po inštalácii a port-forwarde:
+./scripts/verify-deployment.sh cluster http://127.0.0.1:3000
+```
+
+Výsledky overení a stav jednotlivých integračných scenárov sú v [TESTING.md](TESTING.md). Voliteľné rozšírenia infraštruktúry (EKS, ECR a vzdialený Terraform state) sú mimo aktuálneho rozsahu.
 
 ## Zrušenie prostredia
 

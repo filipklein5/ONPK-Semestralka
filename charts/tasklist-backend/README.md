@@ -15,7 +15,7 @@ Pre externú databázu vytvorte vlastný Secret s kľúčom `MONGO_URL` a zadajt
 | `environment` | `local` | Označenie prostredia. Povolené je local alebo aws. |
 | `replicaCount` | `2` | Počet replík. Minimum je 1. |
 | `image.repository` | `filipklein5/tasklist-backend` | Repozitár kontajnerového obrazu. |
-| `image.tag` | `1.3.0` | SemVer tag bez prefixu v. Určuje aj APP_VERSION. Použite nový tag pri novom builde. |
+| `image.tag` | `1.4.0` | SemVer tag bez prefixu v. Určuje aj APP_VERSION. Použite nový tag pri novom builde. |
 | `image.digest` | `""` | Voliteľný digest OCI indexu alebo manifestu vo formáte sha256:… . |
 | `image.pullPolicy` | `IfNotPresent` | Politika sťahovania obrazu. Podporované sú IfNotPresent, Always a Never. |
 | `config.port` | `8080` | Premenná PORT v kontajneri. |
@@ -28,6 +28,10 @@ Pre externú databázu vytvorte vlastný Secret s kľúčom `MONGO_URL` a zadajt
 | `resources.requests.memory` | `128Mi` | Pamäťová požiadavka. |
 | `resources.limits.cpu` | `500m` | CPU limit. |
 | `resources.limits.memory` | `256Mi` | Pamäťový limit. |
+| `startupProbe.httpGet.path` | `/healthz` | HTTP endpoint pri štarte aplikácie. |
+| `startupProbe.httpGet.port` | `http` | Pomenovaný port kontajnera. |
+| `startupProbe.periodSeconds` | `5` | Interval v sekundách. |
+| `startupProbe.failureThreshold` | `24` | Počet neúspešných pokusov pred reštartom. |
 | `livenessProbe.httpGet.path` | `/healthz` | HTTP endpoint sondy. |
 | `livenessProbe.httpGet.port` | `http` | Pomenovaný port kontajnera pre HTTP sondu. |
 | `livenessProbe.initialDelaySeconds` | `10` | Oneskorenie prvej sondy v sekundách. |
@@ -38,7 +42,9 @@ Pre externú databázu vytvorte vlastný Secret s kľúčom `MONGO_URL` a zadajt
 | `readinessProbe.periodSeconds` | `5` | Interval sondy v sekundách. |
 
 Porty môžu byť celé čísla od 1 do 65535.
-Obe sondy overujú HTTP proces. Pripojenie k MongoDB overte cez `/api/info` a `databaseConnected`.
+Startup, liveness a readiness používajú `/healthz`. Vďaka tomu backend pri výpadku DB zostane dostupný a frontend môže zobraziť stav v pätičke. `/api/info` vykonáva aktuálny ping MongoDB, kým skutočné čítanie cez `/api/todos` kontroluje Helm/integrácia. Driver sa po obnovení DB znova pripojí.
+
+Schéma `values.schema.json` kontroluje povinné hodnoty resources, podporované formy množstiev CPU/pamäte, typy portov, digest a parametre sond. Neznáme štruktúrované kľúče sú odmietnuté. Sondy podporujú HTTP, TCP alebo exec konfiguráciu, kladné intervaly a timeout a nezáporné oneskorenie. Pri zmene typu sondy odstráňte pôvodný handler nastavením na null. Kontrolu všetkých chartov spustíte z koreňa repozitára cez `./scripts/test-helm-validation.sh`.
 
 ## Helm test
 

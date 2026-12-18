@@ -6,7 +6,7 @@ Pred zásahom overte `kubectl config current-context` a vlastníka releasov. Pre
 
 | Príznak | Kontrola |
 |---|---|
-| AWS URL neodpovedá | Overte `terraform -chdir=terraform output -raw app_url`, verejnú IP klienta v Security Group a na EC2 `cloud-init status --long`, `/var/log/user-data.log` a `minikube status`. Port z `ingress_node_port` musí zodpovedať mapovaniu Docker kontajnera a hodnotám Traefiku. |
+| AWS URL neodpovedá | Overte `terraform -chdir=terraform output -raw app_url`, verejnú IP klienta v Security Group a na EC2 `cloud-init status --long`, `/var/log/onpk-bootstrap.log` a `minikube status`. Port z `ingress_node_port` musí zodpovedať mapovaniu Docker kontajnera a hodnotám Traefiku. |
 | Ingress vracia 404 alebo 503 | `kubectl -n ingress-system get deploy,svc`, `kubectl get ingressclass traefik`, `kubectl -n tasklist describe ingress tasklist-frontend`. Skontrolujte host, cestu `/` a endpointy frontendu cez `kubectl -n tasklist get endpointslice`. Pri nastavenom hostname testujte aj s príslušnou hlavičkou `Host`. |
 | `ImagePullBackOff` alebo `exec format error` | `kubectl -n tasklist describe pod <pod>`. Porovnajte referenciu obrazu s `docker buildx imagetools inspect <ref>` a architektúru uzla cez `kubectl get nodes -L kubernetes.io/arch`. |
 | `databaseConnected: false` | `kubectl -n tasklist logs deployment/tasklist-backend` a `kubectl -n tasklist logs deployment/tasklist-mongodb`. Skontrolujte Mongo Service, jej endpointy a názvy kľúčov cez `kubectl -n tasklist describe secret tasklist-mongodb`. Backend readiness overuje HTTP proces. Pripojenie k databáze treba preveriť cez API. |
@@ -14,6 +14,17 @@ Pred zásahom overte `kubectl config current-context` a vlastníka releasov. Pre
 | Tekton beh zlyhal | `tkn pipelinerun list -n tasklist` a `tkn pipelinerun logs -f --last -n tasklist`. Skontrolujte Tasky `git-clone` a `buildah`, dostupnú pamäť, predvolenú StorageClass a registráciu Docker Hub Secretu. |
 
 Ak chcete obísť vonkajšiu sieť pri diagnostike, použite `kubectl -n tasklist port-forward svc/tasklist-frontend 3000:3000` a skontrolujte `/version` a `/api/info` na `127.0.0.1:3000`.
+
+## Automatický štart EC2
+
+```bash
+terraform -chdir=terraform output -raw instance_id
+terraform -chdir=terraform output -raw git_revision
+terraform -chdir=terraform output -raw app_url
+./scripts/verify-deployment.sh public "$(terraform -chdir=terraform output -raw app_url)"
+```
+
+Pri zlyhaní sa cez SSH prihláste na EC2 ako ubuntu. Skontrolujte `cloud-init status --long`, `sudo tail -n 100 /var/log/onpk-bootstrap.log` a `sudo cat /var/lib/onpk-bootstrap-complete`. Posledný súbor vznikne až po úspešnej internej kontrole a obsahuje požadovaný Git SHA. `~/READY` potvrdzuje pripravenosť nástrojov a klastra. Staršia cesta `/var/log/user-data.log` smeruje na bootstrap log. Pri oprave bežného nasadenia použite existujúce skripty v `~/ONPK-Semestralka` a pôvodný NodePort.
 
 ## Helm testy
 
@@ -25,7 +36,7 @@ helm test tasklist-backend -n tasklist --timeout 3m &&
 helm test tasklist-frontend -n tasklist --timeout 3m
 ```
 
-Úspešný výsledok je `Succeeded` a návratový kód 0. MongoDB overí `ping` a autentifikáciu z existujúceho Secretu, backend zdravie, verziu a čítanie z databázy cez `/api/todos`, frontend verziu a odpoveď backendu cez `/api/info`. Testy používajú interné služby v oboch profiloch a nemenia aplikačné dáta. Pre automatické spustenie po inštalácii alebo upgrade vo Fluxe možno na príslušnom HelmRelease zapnúť `spec.test.enable`. V Tekton postupe spustite príkazy po úspešnom nasadení.
+Úspešný výsledok je `Succeeded` a návratový kód 0. MongoDB overí `ping` a autentifikáciu z existujúceho Secretu, backend zdravie, verziu a čítanie z databázy cez `/api/todos`, frontend verziu a odpoveď backendu cez `/api/info`. Testy používajú interné služby v oboch profiloch a nemenia aplikačné dáta. Flux má zapnuté `spec.test.enable`; Tekton CI/CD vykoná tri testy automaticky po nasadení a následne overí verzie a čítanie z DB.
 
 Helm odstráni úspešný testovací pod. Neúspešný pod zostane pre diagnostiku a pri ďalšom spustení ho Helm nahradí.
 
@@ -104,7 +115,7 @@ kubectl -n tasklist create secret generic git-credentials \
 kubectl create -f tekton/21-pipelinerun-gitops.yaml
 ```
 
-Pre Triggers pripravte Secret `github-webhook-secret` s kľúčom `secretToken` zo súboru obsahujúceho token bez koncového nového riadka. Testujte bez verejného webhooku cez port-forward.
+Pre Triggers pripravte Secret `github-webhook-secret` s kľúčom `secretToken` zo súboru obsahujúceho token bez koncového nového riadka. Lokálny podpísaný test môžete vykonať cez port-forward. Filter povoľuje iba vytvorenie release tagu zo správneho repozitára; pri vlastnom forku upravte aj CEL filter.
 
 ```bash
 kubectl -n tasklist create secret generic github-webhook-secret \
@@ -116,7 +127,11 @@ kubectl -n tasklist port-forward svc/el-tasklist-listener 8090:8080
 
 Podpísaný event vytvorí PipelineRun pre existujúci release tag. Pri negatívnom teste skontrolujte, že nový PipelineRun nevznikol. Samotný HTTP stav EventListenera na to nestačí.
 
-Tekton Buildah publikuje pre architektúru uzla. Pre Tekton run použite samostatný tag, napríklad verziu s príponou `-rc.1`, aby run neprepísal multiarch tag. Pre referenčný release použite Docker Buildx s builderom pre obe platformy, `jq` a Docker Hub autentifikáciu cez `docker login`. Skript berie oba build kontexty z rovnakého Git commitu a odmieta prepísať existujúci tag:
+### Skutočný webhook (dočasná demonštrácia)
+
+Po schválení testu nastavte GitHub push webhook s HTTPS adresou dočasného tunela smerujúceho výhradne na lokálny port-forward EventListenera. Použite rovnaký HMAC token ako v Kubernetes Secrete, typ obsahu application/json a udalosť push. Napríklad v samostatnom termináli spustite `cloudflared tunnel --url http://127.0.0.1:8090`. Zvoľte nový, nepoužitý Git aj Docker tag. Overte, že neplatný podpis, push vetvy a odstránenie tagu nevytvoria PipelineRun. Pre platný push uložte GitHub delivery ID, PipelineRun, jeho výsledky a následný Git commit Fluxu. Po demonštrácii vypnite webhook v GitHube a ukončite tunel aj port-forward. Kubernetes API zostáva interné.
+
+Tekton Buildah publikuje pre architektúru uzla. Preflight povoľuje build iba ak oba verejné Docker Hub repozitáre existujú a oba tagy vrátia HTTP 404. Kolízie a ostatné odpovede zablokujú build. Súbežné behy s rovnakým tagom nespúšťajte. Výsledky PipelineRun zahŕňajú Git commit, tag a oba digesty; nasadenie používa tieto digesty. Pre Tekton run použite samostatný tag, napríklad verziu s príponou `-rc.1`, aby run neprepísal multiarch tag. Pre referenčný release použite Docker Buildx s builderom pre obe platformy, `jq` a Docker Hub autentifikáciu cez `docker login`. Skript berie oba build kontexty z rovnakého Git commitu a odmieta prepísať existujúci tag:
 
 ```bash
 ./scripts/publish-images.sh <git-ref> <nova-verzia> <dockerhub-user>
@@ -124,7 +139,7 @@ Tekton Buildah publikuje pre architektúru uzla. Pre Tekton run použite samosta
 
 Ak sieť blokuje npm registry, skript prijíma alternatívnu dôveryhodnú URL cez `NPM_REGISTRY`. Integritu balíkov overujú lockfile súbory.
 
-Po úspechu aktualizujte tag a vypísané digesty v `deploy/backend-image.yaml` a `deploy/frontend-image.yaml` spolu. Ak publikovanie skončí po prvom obraze, pre ďalší pokus použite nový spoločný tag. Aktuálne referencie `1.3.0` sú pripnuté na overené OCI indexy pre `linux/amd64` a `linux/arm64`.
+Po úspechu aktualizujte tag a vypísané digesty v `deploy/backend-image.yaml` a `deploy/frontend-image.yaml` spolu. Ak publikovanie skončí po prvom obraze, pre ďalší pokus použite nový spoločný tag. Aktuálne referencie `1.4.0` sú pripnuté na overené OCI indexy pre `linux/amd64` a `linux/arm64`.
 
 ## Stop, štart a zrušenie AWS
 

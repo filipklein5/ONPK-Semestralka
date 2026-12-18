@@ -16,7 +16,7 @@ helm upgrade --install tasklist-frontend ./charts/tasklist-frontend -n tasklist 
 | `environment` | `local` | Označenie prostredia. Povolené je local alebo aws. |
 | `replicaCount` | `2` | Počet replík. Minimum je 1. |
 | `image.repository` | `filipklein5/tasklist-frontend` | Repozitár kontajnerového obrazu. |
-| `image.tag` | `1.3.0` | SemVer tag bez prefixu v. Určuje aj APP_VERSION. Použite nový tag pri novom builde. |
+| `image.tag` | `1.4.0` | SemVer tag bez prefixu v. Určuje aj APP_VERSION. Použite nový tag pri novom builde. |
 | `image.digest` | `""` | Voliteľný digest OCI indexu alebo manifestu vo formáte sha256:… . |
 | `image.pullPolicy` | `IfNotPresent` | Politika sťahovania obrazu. Podporované sú IfNotPresent, Always a Never. |
 | `config.port` | `3000` | Premenná PORT v kontajneri. |
@@ -31,6 +31,10 @@ helm upgrade --install tasklist-frontend ./charts/tasklist-frontend -n tasklist 
 | `resources.requests.memory` | `64Mi` | Pamäťová požiadavka. |
 | `resources.limits.cpu` | `250m` | CPU limit. |
 | `resources.limits.memory` | `128Mi` | Pamäťový limit. |
+| `startupProbe.httpGet.path` | `/healthz` | HTTP endpoint pri štarte aplikácie. |
+| `startupProbe.httpGet.port` | `http` | Pomenovaný port kontajnera. |
+| `startupProbe.periodSeconds` | `5` | Interval v sekundách. |
+| `startupProbe.failureThreshold` | `24` | Počet neúspešných pokusov pred reštartom. |
 | `livenessProbe.httpGet.path` | `/healthz` | HTTP endpoint sondy. |
 | `livenessProbe.httpGet.port` | `http` | Pomenovaný port kontajnera pre HTTP sondu. |
 | `livenessProbe.initialDelaySeconds` | `5` | Oneskorenie prvej sondy v sekundách. |
@@ -42,6 +46,8 @@ helm upgrade --install tasklist-frontend ./charts/tasklist-frontend -n tasklist 
 
 Porty môžu byť celé čísla od 1 do 65535.
 Na AWS nastavuje Ingress profil. Prístup cez port-forward funguje pri každom type Service.
+
+Schéma `values.schema.json` kontroluje povinné hodnoty resources, podporované formy množstiev CPU/pamäte, typy portov, digest a parametre sond. Neznáme štruktúrované kľúče sú odmietnuté. Sondy podporujú HTTP, TCP alebo exec konfiguráciu, kladné intervaly a timeout a nezáporné oneskorenie. Pri zmene typu sondy odstráňte pôvodný handler nastavením na null. Kontrolu všetkých chartov spustíte z koreňa repozitára cez `./scripts/test-helm-validation.sh`.
 
 ## Helm test
 
