@@ -23,8 +23,20 @@ reject() {
 for component in mongodb backend frontend; do
   chart="charts/tasklist-$component"
   for profile in local aws; do
-    helm lint "$chart" -f "deploy/$profile/$component.yaml"
-    helm template "tasklist-$component" "$chart" -f "deploy/$profile/$component.yaml" > /dev/null
+    values=(-f "deploy/$profile/$component.yaml")
+    case "$component" in
+      mongodb)
+        values+=(--set "service.port=$(cat "deploy/$profile/mongo-port")")
+        ;;
+      backend)
+        values+=(-f deploy/backend-image.yaml --set "mongo.servicePort=$(cat "deploy/$profile/mongo-port")")
+        ;;
+      frontend)
+        values+=(-f deploy/frontend-image.yaml --set "service.port=$(cat "deploy/$profile/frontend-port")")
+        ;;
+    esac
+    helm lint "$chart" "${values[@]}"
+    helm template "tasklist-$component" "$chart" "${values[@]}" > /dev/null
   done
   reject "$chart" resources.limits.cpu=banana resources.limits.cpu
   reject "$chart" resources.requests.memory=banana resources.requests.memory
@@ -43,3 +55,7 @@ reject charts/tasklist-frontend ingress.host=invalid_host ingress.host
 reject charts/tasklist-frontend config.port=0 config.port
 reject charts/tasklist-backend replicaCount=0 replicaCount
 reject charts/tasklist-mongodb image.tag=8 image.tag
+for component in backend frontend; do
+  reject "charts/tasklist-$component" image.tag=01.2.3 image.tag
+  reject "charts/tasklist-$component" image.tag=1.2.3-.. image.tag
+done
