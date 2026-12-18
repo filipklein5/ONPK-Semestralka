@@ -60,6 +60,28 @@ data "aws_ami" "ubuntu" {
   }
 }
 
+resource "terraform_data" "public_revision" {
+  count = var.deploy_application ? 1 : 0
+
+  triggers_replace = [var.git_repository, var.git_revision]
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("^[0-9a-f]{40}$", var.git_revision))
+      error_message = "Pri automatickom nasadení zadajte verejný commit SHA cez git_revision."
+    }
+  }
+
+  provisioner "local-exec" {
+    command = "/bin/bash \"$REVISION_CHECK\" \"$GIT_REPOSITORY\" \"$GIT_REVISION\""
+    environment = {
+      REVISION_CHECK = abspath("${path.module}/../scripts/verify-revision.sh")
+      GIT_REPOSITORY = var.git_repository
+      GIT_REVISION   = var.git_revision
+    }
+  }
+}
+
 # 3. Jedna EC2 inštancia s verejnou IP vo verejnom subnete.
 # 5. user_data pri prvom štarte nainštaluje Docker, kubectl, minikube, Helm
 #    a spustí minikube.
@@ -72,9 +94,18 @@ resource "aws_instance" "minikube" {
   associate_public_ip_address = true
 
   user_data = templatefile("${path.module}/user_data.sh", {
-    node_port = var.node_port
+    node_port          = var.node_port
+    git_repository     = var.git_repository
+    git_revision       = var.git_revision
+    deploy_application = var.deploy_application
   })
   user_data_replace_on_change = true
+
+  depends_on = [module.vpc, terraform_data.public_revision]
+
+  metadata_options {
+    http_tokens = "required"
+  }
 
   volume_tags = local.common_tags
 
@@ -82,6 +113,7 @@ resource "aws_instance" "minikube" {
   root_block_device {
     volume_size = 30
     volume_type = "gp3"
+    encrypted   = true
   }
 
   tags = {

@@ -53,3 +53,31 @@ variable "name_prefix" {
     error_message = "name_prefix musí mať 3–32 malých písmen, číslic alebo pomlčiek, začínať písmenom a končiť písmenom alebo číslicou."
   }
 }
+
+variable "git_repository" {
+  description = "Verejný HTTPS Git repozitár bez prihlasovacích údajov."
+  type        = string
+  default     = "https://github.com/filipklein5/ONPK-Semestralka.git"
+
+  validation {
+    condition     = can(regex("^https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+\\.git$", var.git_repository))
+    error_message = "git_repository musí byť HTTPS Git URL končiaca .git, bez prihlasovacích údajov."
+  }
+}
+
+variable "git_revision" {
+  description = "Celý Git commit SHA publikovaný vo verejnom repozitári."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.git_revision == "" || can(regex("^[0-9a-f]{40}$", var.git_revision))
+    error_message = "git_revision musí byť celý 40-znakový commit SHA."
+  }
+}
+
+variable "deploy_application" {
+  description = "Nasadiť TaskList automaticky pri štarte EC2."
+  type        = bool
+  default     = true
+}

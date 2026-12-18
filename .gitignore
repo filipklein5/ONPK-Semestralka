@@ -10,3 +10,13 @@ terraform.tfvars
 crash.log
 
 *.tfplan
+
+*.tfvars
+*.tfvars.json
+.env.*
+*.pem
+*.key
+*secret.json
+dockerhub-config.json
+
+__pycache__/

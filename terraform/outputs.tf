@@ -17,3 +17,11 @@ output "ingress_node_port" {
   description = "NodePort pre príkaz scripts/install.sh aws"
   value       = var.node_port
 }
+
+output "instance_id" {
+  value = aws_instance.minikube.id
+}
+
+output "git_revision" {
+  value = var.git_revision
+}
